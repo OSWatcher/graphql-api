@@ -75,9 +75,6 @@ export type Query = {
   structFields: Array<StructField>;
   structFieldsConnection: StructFieldsConnection;
   structFieldsAggregate: StructFieldAggregateSelection;
-  dataTypes: Array<DataType>;
-  dataTypesConnection: DataTypesConnection;
-  dataTypesAggregate: DataTypeAggregateSelection;
   hashableNodeProps: Array<HashableNodeProps>;
   hashableNodePropsConnection: HashableNodePropsConnection;
   hashableNodePropsAggregate: HashableNodePropsAggregateSelection;
@@ -302,22 +299,6 @@ export type QueryStructFieldsAggregateArgs = {
   where?: InputMaybe<StructFieldWhere>;
 };
 
-export type QueryDataTypesArgs = {
-  where?: InputMaybe<DataTypeWhere>;
-  options?: InputMaybe<DataTypeOptions>;
-};
-
-export type QueryDataTypesConnectionArgs = {
-  first?: InputMaybe<Scalars["Int"]["input"]>;
-  after?: InputMaybe<Scalars["String"]["input"]>;
-  where?: InputMaybe<DataTypeWhere>;
-  sort?: InputMaybe<Array<InputMaybe<DataTypeSort>>>;
-};
-
-export type QueryDataTypesAggregateArgs = {
-  where?: InputMaybe<DataTypeWhere>;
-};
-
 export type QueryHashableNodePropsArgs = {
   where?: InputMaybe<HashableNodePropsWhere>;
   options?: InputMaybe<HashableNodePropsOptions>;
@@ -458,9 +439,6 @@ export type Mutation = {
   createStructFields: CreateStructFieldsMutationResponse;
   deleteStructFields: DeleteInfo;
   updateStructFields: UpdateStructFieldsMutationResponse;
-  createDataTypes: CreateDataTypesMutationResponse;
-  deleteDataTypes: DeleteInfo;
-  updateDataTypes: UpdateDataTypesMutationResponse;
   createHashableNodeProps: CreateHashableNodePropsMutationResponse;
   deleteHashableNodeProps: DeleteInfo;
   updateHashableNodeProps: UpdateHashableNodePropsMutationResponse;
@@ -649,25 +627,6 @@ export type MutationUpdateStructFieldsArgs = {
   connectOrCreate?: InputMaybe<StructFieldConnectOrCreateInput>;
 };
 
-export type MutationCreateDataTypesArgs = {
-  input: Array<DataTypeCreateInput>;
-};
-
-export type MutationDeleteDataTypesArgs = {
-  where?: InputMaybe<DataTypeWhere>;
-  delete?: InputMaybe<DataTypeDeleteInput>;
-};
-
-export type MutationUpdateDataTypesArgs = {
-  where?: InputMaybe<DataTypeWhere>;
-  update?: InputMaybe<DataTypeUpdateInput>;
-  connect?: InputMaybe<DataTypeConnectInput>;
-  disconnect?: InputMaybe<DataTypeDisconnectInput>;
-  create?: InputMaybe<DataTypeRelationInput>;
-  delete?: InputMaybe<DataTypeDeleteInput>;
-  connectOrCreate?: InputMaybe<DataTypeConnectOrCreateInput>;
-};
-
 export type MutationCreateHashableNodePropsArgs = {
   input: Array<HashableNodePropsCreateInput>;
 };
@@ -809,7 +768,6 @@ export enum HashableImplementation {
   Symbol = "Symbol",
   Struct = "Struct",
   StructField = "StructField",
-  DataType = "DataType",
 }
 
 export enum NodeType {
@@ -820,7 +778,6 @@ export enum NodeType {
   Symbol = "Symbol",
   Struct = "Struct",
   StructField = "StructField",
-  DataType = "DataType",
 }
 
 /** An enum for sorting in either ascending or descending order. */
@@ -1311,12 +1268,6 @@ export type CreateCommitsMutationResponse = {
   commits: Array<Commit>;
 };
 
-export type CreateDataTypesMutationResponse = {
-  __typename?: "CreateDataTypesMutationResponse";
-  info: CreateInfo;
-  dataTypes: Array<DataType>;
-};
-
 export type CreateDiffItemsMutationResponse = {
   __typename?: "CreateDiffItemsMutationResponse";
   info: CreateInfo;
@@ -1396,91 +1347,6 @@ export type CreateWinRegValuesMutationResponse = {
   __typename?: "CreateWinRegValuesMutationResponse";
   info: CreateInfo;
   winRegValues: Array<WinRegValue>;
-};
-
-export type DataType = Hashable & {
-  __typename?: "DataType";
-  hash: Scalars["String"]["output"];
-  type: Scalars["String"]["output"];
-  name?: Maybe<Scalars["String"]["output"]>;
-  array_counter?: Maybe<Scalars["Int"]["output"]>;
-  bit_position?: Maybe<Scalars["Int"]["output"]>;
-  bit_length?: Maybe<Scalars["Int"]["output"]>;
-  has_data_typeAggregate?: Maybe<DataTypeDataTypeHas_Data_TypeAggregationSelection>;
-  has_data_type?: Maybe<DataType>;
-  has_data_typeConnection: DataTypeHas_Data_TypeConnection;
-};
-
-export type DataTypeHas_Data_TypeAggregateArgs = {
-  where?: InputMaybe<DataTypeWhere>;
-  directed?: InputMaybe<Scalars["Boolean"]["input"]>;
-};
-
-export type DataTypeHas_Data_TypeArgs = {
-  where?: InputMaybe<DataTypeWhere>;
-  options?: InputMaybe<DataTypeOptions>;
-  directed?: InputMaybe<Scalars["Boolean"]["input"]>;
-};
-
-export type DataTypeHas_Data_TypeConnectionArgs = {
-  where?: InputMaybe<DataTypeHas_Data_TypeConnectionWhere>;
-  first?: InputMaybe<Scalars["Int"]["input"]>;
-  after?: InputMaybe<Scalars["String"]["input"]>;
-  directed?: InputMaybe<Scalars["Boolean"]["input"]>;
-  sort?: InputMaybe<Array<DataTypeHas_Data_TypeConnectionSort>>;
-};
-
-export type DataTypeAggregateSelection = {
-  __typename?: "DataTypeAggregateSelection";
-  count: Scalars["Int"]["output"];
-  hash: StringAggregateSelection;
-  type: StringAggregateSelection;
-  name: StringAggregateSelection;
-  array_counter: IntAggregateSelection;
-  bit_position: IntAggregateSelection;
-  bit_length: IntAggregateSelection;
-};
-
-export type DataTypeDataTypeHas_Data_TypeAggregationSelection = {
-  __typename?: "DataTypeDataTypeHas_data_typeAggregationSelection";
-  count: Scalars["Int"]["output"];
-  node?: Maybe<DataTypeDataTypeHas_Data_TypeNodeAggregateSelection>;
-};
-
-export type DataTypeDataTypeHas_Data_TypeNodeAggregateSelection = {
-  __typename?: "DataTypeDataTypeHas_data_typeNodeAggregateSelection";
-  hash: StringAggregateSelection;
-  type: StringAggregateSelection;
-  name: StringAggregateSelection;
-  array_counter: IntAggregateSelection;
-  bit_position: IntAggregateSelection;
-  bit_length: IntAggregateSelection;
-};
-
-export type DataTypeEdge = {
-  __typename?: "DataTypeEdge";
-  cursor: Scalars["String"]["output"];
-  node: DataType;
-};
-
-export type DataTypeHas_Data_TypeConnection = {
-  __typename?: "DataTypeHas_data_typeConnection";
-  edges: Array<DataTypeHas_Data_TypeRelationship>;
-  totalCount: Scalars["Int"]["output"];
-  pageInfo: PageInfo;
-};
-
-export type DataTypeHas_Data_TypeRelationship = {
-  __typename?: "DataTypeHas_data_typeRelationship";
-  cursor: Scalars["String"]["output"];
-  node: DataType;
-};
-
-export type DataTypesConnection = {
-  __typename?: "DataTypesConnection";
-  totalCount: Scalars["Int"]["output"];
-  pageInfo: PageInfo;
-  edges: Array<DataTypeEdge>;
 };
 
 export type DateTimeAggregateSelection = {
@@ -2171,12 +2037,6 @@ export type UpdateCommitsMutationResponse = {
   __typename?: "UpdateCommitsMutationResponse";
   info: UpdateInfo;
   commits: Array<Commit>;
-};
-
-export type UpdateDataTypesMutationResponse = {
-  __typename?: "UpdateDataTypesMutationResponse";
-  info: UpdateInfo;
-  dataTypes: Array<DataType>;
 };
 
 export type UpdateDiffItemsMutationResponse = {
@@ -4385,512 +4245,6 @@ export type CommitWhere = {
   filesystemConnection?: InputMaybe<CommitFilesystemConnectionWhere>;
   filesystemConnection_NOT?: InputMaybe<CommitFilesystemConnectionWhere>;
   filesystemAggregate?: InputMaybe<CommitFilesystemAggregateInput>;
-};
-
-export type DataTypeConnectInput = {
-  has_data_type?: InputMaybe<DataTypeHas_Data_TypeConnectFieldInput>;
-};
-
-export type DataTypeConnectOrCreateInput = {
-  has_data_type?: InputMaybe<DataTypeHas_Data_TypeConnectOrCreateFieldInput>;
-};
-
-export type DataTypeConnectOrCreateWhere = {
-  node: DataTypeUniqueWhere;
-};
-
-export type DataTypeConnectWhere = {
-  node: DataTypeWhere;
-};
-
-export type DataTypeCreateInput = {
-  hash: Scalars["String"]["input"];
-  type: Scalars["String"]["input"];
-  name?: InputMaybe<Scalars["String"]["input"]>;
-  array_counter?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length?: InputMaybe<Scalars["Int"]["input"]>;
-  has_data_type?: InputMaybe<DataTypeHas_Data_TypeFieldInput>;
-};
-
-export type DataTypeDeleteInput = {
-  has_data_type?: InputMaybe<DataTypeHas_Data_TypeDeleteFieldInput>;
-};
-
-export type DataTypeDisconnectInput = {
-  has_data_type?: InputMaybe<DataTypeHas_Data_TypeDisconnectFieldInput>;
-};
-
-export type DataTypeHas_Data_TypeAggregateInput = {
-  count?: InputMaybe<Scalars["Int"]["input"]>;
-  count_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  count_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  count_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  count_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  AND?: InputMaybe<Array<DataTypeHas_Data_TypeAggregateInput>>;
-  OR?: InputMaybe<Array<DataTypeHas_Data_TypeAggregateInput>>;
-  NOT?: InputMaybe<DataTypeHas_Data_TypeAggregateInput>;
-  node?: InputMaybe<DataTypeHas_Data_TypeNodeAggregationWhereInput>;
-};
-
-export type DataTypeHas_Data_TypeConnectFieldInput = {
-  where?: InputMaybe<DataTypeConnectWhere>;
-  /** Whether or not to overwrite any matching relationship with the new properties. */
-  overwrite?: Scalars["Boolean"]["input"];
-  connect?: InputMaybe<DataTypeConnectInput>;
-};
-
-export type DataTypeHas_Data_TypeConnectionSort = {
-  node?: InputMaybe<DataTypeSort>;
-};
-
-export type DataTypeHas_Data_TypeConnectionWhere = {
-  AND?: InputMaybe<Array<DataTypeHas_Data_TypeConnectionWhere>>;
-  OR?: InputMaybe<Array<DataTypeHas_Data_TypeConnectionWhere>>;
-  NOT?: InputMaybe<DataTypeHas_Data_TypeConnectionWhere>;
-  node?: InputMaybe<DataTypeWhere>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  node_NOT?: InputMaybe<DataTypeWhere>;
-};
-
-export type DataTypeHas_Data_TypeConnectOrCreateFieldInput = {
-  where: DataTypeConnectOrCreateWhere;
-  onCreate: DataTypeHas_Data_TypeConnectOrCreateFieldInputOnCreate;
-};
-
-export type DataTypeHas_Data_TypeConnectOrCreateFieldInputOnCreate = {
-  node: DataTypeOnCreateInput;
-};
-
-export type DataTypeHas_Data_TypeCreateFieldInput = {
-  node: DataTypeCreateInput;
-};
-
-export type DataTypeHas_Data_TypeDeleteFieldInput = {
-  where?: InputMaybe<DataTypeHas_Data_TypeConnectionWhere>;
-  delete?: InputMaybe<DataTypeDeleteInput>;
-};
-
-export type DataTypeHas_Data_TypeDisconnectFieldInput = {
-  where?: InputMaybe<DataTypeHas_Data_TypeConnectionWhere>;
-  disconnect?: InputMaybe<DataTypeDisconnectInput>;
-};
-
-export type DataTypeHas_Data_TypeFieldInput = {
-  connectOrCreate?: InputMaybe<DataTypeHas_Data_TypeConnectOrCreateFieldInput>;
-  connect?: InputMaybe<DataTypeHas_Data_TypeConnectFieldInput>;
-  create?: InputMaybe<DataTypeHas_Data_TypeCreateFieldInput>;
-};
-
-export type DataTypeHas_Data_TypeNodeAggregationWhereInput = {
-  AND?: InputMaybe<Array<DataTypeHas_Data_TypeNodeAggregationWhereInput>>;
-  OR?: InputMaybe<Array<DataTypeHas_Data_TypeNodeAggregationWhereInput>>;
-  NOT?: InputMaybe<DataTypeHas_Data_TypeNodeAggregationWhereInput>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  hash_EQUAL?: InputMaybe<Scalars["String"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  hash_AVERAGE_EQUAL?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  hash_LONGEST_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  hash_SHORTEST_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  hash_AVERAGE_LENGTH_EQUAL?: InputMaybe<Scalars["Float"]["input"]>;
-  hash_LONGEST_LENGTH_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  hash_SHORTEST_LENGTH_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  hash_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  hash_AVERAGE_GT?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  hash_LONGEST_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  hash_SHORTEST_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  hash_AVERAGE_LENGTH_GT?: InputMaybe<Scalars["Float"]["input"]>;
-  hash_LONGEST_LENGTH_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  hash_SHORTEST_LENGTH_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  hash_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  hash_AVERAGE_GTE?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  hash_LONGEST_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  hash_SHORTEST_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  hash_AVERAGE_LENGTH_GTE?: InputMaybe<Scalars["Float"]["input"]>;
-  hash_LONGEST_LENGTH_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  hash_SHORTEST_LENGTH_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  hash_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  hash_AVERAGE_LT?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  hash_LONGEST_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  hash_SHORTEST_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  hash_AVERAGE_LENGTH_LT?: InputMaybe<Scalars["Float"]["input"]>;
-  hash_LONGEST_LENGTH_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  hash_SHORTEST_LENGTH_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  hash_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  hash_AVERAGE_LTE?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  hash_LONGEST_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  hash_SHORTEST_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  hash_AVERAGE_LENGTH_LTE?: InputMaybe<Scalars["Float"]["input"]>;
-  hash_LONGEST_LENGTH_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  hash_SHORTEST_LENGTH_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  type_EQUAL?: InputMaybe<Scalars["String"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  type_AVERAGE_EQUAL?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  type_LONGEST_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  type_SHORTEST_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  type_AVERAGE_LENGTH_EQUAL?: InputMaybe<Scalars["Float"]["input"]>;
-  type_LONGEST_LENGTH_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  type_SHORTEST_LENGTH_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  type_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  type_AVERAGE_GT?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  type_LONGEST_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  type_SHORTEST_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  type_AVERAGE_LENGTH_GT?: InputMaybe<Scalars["Float"]["input"]>;
-  type_LONGEST_LENGTH_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  type_SHORTEST_LENGTH_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  type_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  type_AVERAGE_GTE?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  type_LONGEST_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  type_SHORTEST_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  type_AVERAGE_LENGTH_GTE?: InputMaybe<Scalars["Float"]["input"]>;
-  type_LONGEST_LENGTH_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  type_SHORTEST_LENGTH_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  type_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  type_AVERAGE_LT?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  type_LONGEST_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  type_SHORTEST_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  type_AVERAGE_LENGTH_LT?: InputMaybe<Scalars["Float"]["input"]>;
-  type_LONGEST_LENGTH_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  type_SHORTEST_LENGTH_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  type_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  type_AVERAGE_LTE?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  type_LONGEST_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  type_SHORTEST_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  type_AVERAGE_LENGTH_LTE?: InputMaybe<Scalars["Float"]["input"]>;
-  type_LONGEST_LENGTH_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  type_SHORTEST_LENGTH_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  name_EQUAL?: InputMaybe<Scalars["String"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  name_AVERAGE_EQUAL?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  name_LONGEST_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  name_SHORTEST_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  name_AVERAGE_LENGTH_EQUAL?: InputMaybe<Scalars["Float"]["input"]>;
-  name_LONGEST_LENGTH_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  name_SHORTEST_LENGTH_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  name_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  name_AVERAGE_GT?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  name_LONGEST_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  name_SHORTEST_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  name_AVERAGE_LENGTH_GT?: InputMaybe<Scalars["Float"]["input"]>;
-  name_LONGEST_LENGTH_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  name_SHORTEST_LENGTH_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  name_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  name_AVERAGE_GTE?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  name_LONGEST_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  name_SHORTEST_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  name_AVERAGE_LENGTH_GTE?: InputMaybe<Scalars["Float"]["input"]>;
-  name_LONGEST_LENGTH_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  name_SHORTEST_LENGTH_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  name_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  name_AVERAGE_LT?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  name_LONGEST_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  name_SHORTEST_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  name_AVERAGE_LENGTH_LT?: InputMaybe<Scalars["Float"]["input"]>;
-  name_LONGEST_LENGTH_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  name_SHORTEST_LENGTH_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  name_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  name_AVERAGE_LTE?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  name_LONGEST_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Please use the explicit _LENGTH version for string aggregation. */
-  name_SHORTEST_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  name_AVERAGE_LENGTH_LTE?: InputMaybe<Scalars["Float"]["input"]>;
-  name_LONGEST_LENGTH_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  name_SHORTEST_LENGTH_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  array_counter_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_MIN_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_MAX_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_SUM_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_AVERAGE_EQUAL?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  array_counter_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_MIN_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_MAX_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_SUM_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_AVERAGE_GT?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  array_counter_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_MIN_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_MAX_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_SUM_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_AVERAGE_GTE?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  array_counter_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_MIN_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_MAX_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_SUM_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_AVERAGE_LT?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  array_counter_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_MIN_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_MAX_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_SUM_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_AVERAGE_LTE?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  bit_position_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_MIN_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_MAX_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_SUM_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_AVERAGE_EQUAL?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  bit_position_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_MIN_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_MAX_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_SUM_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_AVERAGE_GT?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  bit_position_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_MIN_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_MAX_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_SUM_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_AVERAGE_GTE?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  bit_position_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_MIN_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_MAX_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_SUM_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_AVERAGE_LT?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  bit_position_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_MIN_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_MAX_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_SUM_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_AVERAGE_LTE?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  bit_length_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_MIN_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_MAX_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_SUM_EQUAL?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_AVERAGE_EQUAL?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  bit_length_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_MIN_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_MAX_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_SUM_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_AVERAGE_GT?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  bit_length_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_MIN_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_MAX_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_SUM_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_AVERAGE_GTE?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  bit_length_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_MIN_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_MAX_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_SUM_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_AVERAGE_LT?: InputMaybe<Scalars["Float"]["input"]>;
-  /** @deprecated Aggregation filters that are not relying on an aggregating function will be deprecated. */
-  bit_length_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_MIN_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_MAX_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_SUM_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_AVERAGE_LTE?: InputMaybe<Scalars["Float"]["input"]>;
-};
-
-export type DataTypeHas_Data_TypeUpdateConnectionInput = {
-  node?: InputMaybe<DataTypeUpdateInput>;
-};
-
-export type DataTypeHas_Data_TypeUpdateFieldInput = {
-  where?: InputMaybe<DataTypeHas_Data_TypeConnectionWhere>;
-  connectOrCreate?: InputMaybe<DataTypeHas_Data_TypeConnectOrCreateFieldInput>;
-  connect?: InputMaybe<DataTypeHas_Data_TypeConnectFieldInput>;
-  disconnect?: InputMaybe<DataTypeHas_Data_TypeDisconnectFieldInput>;
-  create?: InputMaybe<DataTypeHas_Data_TypeCreateFieldInput>;
-  update?: InputMaybe<DataTypeHas_Data_TypeUpdateConnectionInput>;
-  delete?: InputMaybe<DataTypeHas_Data_TypeDeleteFieldInput>;
-};
-
-export type DataTypeOnCreateInput = {
-  hash: Scalars["String"]["input"];
-  type: Scalars["String"]["input"];
-  name?: InputMaybe<Scalars["String"]["input"]>;
-  array_counter?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length?: InputMaybe<Scalars["Int"]["input"]>;
-};
-
-export type DataTypeOptions = {
-  limit?: InputMaybe<Scalars["Int"]["input"]>;
-  offset?: InputMaybe<Scalars["Int"]["input"]>;
-  /** Specify one or more DataTypeSort objects to sort DataTypes by. The sorts will be applied in the order in which they are arranged in the array. */
-  sort?: InputMaybe<Array<DataTypeSort>>;
-};
-
-export type DataTypeRelationInput = {
-  has_data_type?: InputMaybe<DataTypeHas_Data_TypeCreateFieldInput>;
-};
-
-/** Fields to sort DataTypes by. The order in which sorts are applied is not guaranteed when specifying many fields in one DataTypeSort object. */
-export type DataTypeSort = {
-  hash?: InputMaybe<SortDirection>;
-  type?: InputMaybe<SortDirection>;
-  name?: InputMaybe<SortDirection>;
-  array_counter?: InputMaybe<SortDirection>;
-  bit_position?: InputMaybe<SortDirection>;
-  bit_length?: InputMaybe<SortDirection>;
-};
-
-export type DataTypeUniqueWhere = {
-  hash?: InputMaybe<Scalars["String"]["input"]>;
-};
-
-export type DataTypeUpdateInput = {
-  hash?: InputMaybe<Scalars["String"]["input"]>;
-  type?: InputMaybe<Scalars["String"]["input"]>;
-  name?: InputMaybe<Scalars["String"]["input"]>;
-  array_counter?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_INCREMENT?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_DECREMENT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_INCREMENT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_DECREMENT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_INCREMENT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_DECREMENT?: InputMaybe<Scalars["Int"]["input"]>;
-  has_data_type?: InputMaybe<DataTypeHas_Data_TypeUpdateFieldInput>;
-};
-
-export type DataTypeWhere = {
-  hash?: InputMaybe<Scalars["String"]["input"]>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  hash_NOT?: InputMaybe<Scalars["String"]["input"]>;
-  hash_IN?: InputMaybe<Array<Scalars["String"]["input"]>>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  hash_NOT_IN?: InputMaybe<Array<Scalars["String"]["input"]>>;
-  hash_CONTAINS?: InputMaybe<Scalars["String"]["input"]>;
-  hash_STARTS_WITH?: InputMaybe<Scalars["String"]["input"]>;
-  hash_ENDS_WITH?: InputMaybe<Scalars["String"]["input"]>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  hash_NOT_CONTAINS?: InputMaybe<Scalars["String"]["input"]>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  hash_NOT_STARTS_WITH?: InputMaybe<Scalars["String"]["input"]>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  hash_NOT_ENDS_WITH?: InputMaybe<Scalars["String"]["input"]>;
-  type?: InputMaybe<Scalars["String"]["input"]>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  type_NOT?: InputMaybe<Scalars["String"]["input"]>;
-  type_IN?: InputMaybe<Array<Scalars["String"]["input"]>>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  type_NOT_IN?: InputMaybe<Array<Scalars["String"]["input"]>>;
-  type_CONTAINS?: InputMaybe<Scalars["String"]["input"]>;
-  type_STARTS_WITH?: InputMaybe<Scalars["String"]["input"]>;
-  type_ENDS_WITH?: InputMaybe<Scalars["String"]["input"]>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  type_NOT_CONTAINS?: InputMaybe<Scalars["String"]["input"]>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  type_NOT_STARTS_WITH?: InputMaybe<Scalars["String"]["input"]>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  type_NOT_ENDS_WITH?: InputMaybe<Scalars["String"]["input"]>;
-  name?: InputMaybe<Scalars["String"]["input"]>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  name_NOT?: InputMaybe<Scalars["String"]["input"]>;
-  name_IN?: InputMaybe<Array<InputMaybe<Scalars["String"]["input"]>>>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  name_NOT_IN?: InputMaybe<Array<InputMaybe<Scalars["String"]["input"]>>>;
-  name_CONTAINS?: InputMaybe<Scalars["String"]["input"]>;
-  name_STARTS_WITH?: InputMaybe<Scalars["String"]["input"]>;
-  name_ENDS_WITH?: InputMaybe<Scalars["String"]["input"]>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  name_NOT_CONTAINS?: InputMaybe<Scalars["String"]["input"]>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  name_NOT_STARTS_WITH?: InputMaybe<Scalars["String"]["input"]>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  name_NOT_ENDS_WITH?: InputMaybe<Scalars["String"]["input"]>;
-  array_counter?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  array_counter_NOT?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_IN?: InputMaybe<Array<InputMaybe<Scalars["Int"]["input"]>>>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  array_counter_NOT_IN?: InputMaybe<Array<InputMaybe<Scalars["Int"]["input"]>>>;
-  array_counter_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  array_counter_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  bit_position_NOT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_IN?: InputMaybe<Array<InputMaybe<Scalars["Int"]["input"]>>>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  bit_position_NOT_IN?: InputMaybe<Array<InputMaybe<Scalars["Int"]["input"]>>>;
-  bit_position_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_position_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length?: InputMaybe<Scalars["Int"]["input"]>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  bit_length_NOT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_IN?: InputMaybe<Array<InputMaybe<Scalars["Int"]["input"]>>>;
-  /** @deprecated Negation filters will be deprecated, use the NOT operator to achieve the same behavior */
-  bit_length_NOT_IN?: InputMaybe<Array<InputMaybe<Scalars["Int"]["input"]>>>;
-  bit_length_LT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_LTE?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_GT?: InputMaybe<Scalars["Int"]["input"]>;
-  bit_length_GTE?: InputMaybe<Scalars["Int"]["input"]>;
-  OR?: InputMaybe<Array<DataTypeWhere>>;
-  AND?: InputMaybe<Array<DataTypeWhere>>;
-  NOT?: InputMaybe<DataTypeWhere>;
-  has_data_type?: InputMaybe<DataTypeWhere>;
-  has_data_type_NOT?: InputMaybe<DataTypeWhere>;
-  has_data_typeConnection?: InputMaybe<DataTypeHas_Data_TypeConnectionWhere>;
-  has_data_typeConnection_NOT?: InputMaybe<DataTypeHas_Data_TypeConnectionWhere>;
-  has_data_typeAggregate?: InputMaybe<DataTypeHas_Data_TypeAggregateInput>;
 };
 
 export type DiffItemCreateInput = {
@@ -8059,60 +7413,6 @@ export declare class StructFieldModel {
   }): Promise<StructFieldAggregateSelection>;
 }
 
-export interface DataTypeAggregateSelectionInput {
-  count?: boolean;
-  hash?: boolean;
-  type?: boolean;
-  name?: boolean;
-  array_counter?: boolean;
-  bit_position?: boolean;
-  bit_length?: boolean;
-}
-
-export declare class DataTypeModel {
-  public find(args?: {
-    where?: DataTypeWhere;
-
-    options?: DataTypeOptions;
-    selectionSet?: string | DocumentNode | SelectionSetNode;
-    args?: any;
-    context?: any;
-    rootValue?: any;
-  }): Promise<DataType[]>;
-  public create(args: {
-    input: DataTypeCreateInput[];
-    selectionSet?: string | DocumentNode | SelectionSetNode;
-    args?: any;
-    context?: any;
-    rootValue?: any;
-  }): Promise<CreateDataTypesMutationResponse>;
-  public update(args: {
-    where?: DataTypeWhere;
-    update?: DataTypeUpdateInput;
-    connect?: DataTypeConnectInput;
-    disconnect?: DataTypeDisconnectInput;
-    create?: DataTypeCreateInput;
-    connectOrCreate?: DataTypeConnectOrCreateInput;
-    selectionSet?: string | DocumentNode | SelectionSetNode;
-    args?: any;
-    context?: any;
-    rootValue?: any;
-  }): Promise<UpdateDataTypesMutationResponse>;
-  public delete(args: {
-    where?: DataTypeWhere;
-    delete?: DataTypeDeleteInput;
-    context?: any;
-    rootValue?: any;
-  }): Promise<{ nodesDeleted: number; relationshipsDeleted: number }>;
-  public aggregate(args: {
-    where?: DataTypeWhere;
-
-    aggregate: DataTypeAggregateSelectionInput;
-    context?: any;
-    rootValue?: any;
-  }): Promise<DataTypeAggregateSelection>;
-}
-
 export interface HashableNodePropsAggregateSelectionInput {
   count?: boolean;
   hash?: boolean;
@@ -8450,7 +7750,6 @@ export interface ModelMap {
   Symbol: SymbolModel;
   Struct: StructModel;
   StructField: StructFieldModel;
-  DataType: DataTypeModel;
   HashableNodeProps: HashableNodePropsModel;
   DiffNodesAtResult: DiffNodesAtResultModel;
   DiffItem: DiffItemModel;

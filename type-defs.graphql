@@ -14,7 +14,6 @@ enum NodeType {
     Symbol
     Struct
     StructField
-    DataType
 }
 
 enum DiffStatus {
@@ -134,18 +133,7 @@ type StructField implements Hashable @mutation(operations: []) @limit(default: 5
     hash: String! @unique
     offset: Int!
     data_type: JSON!
-    # type: DataType! @relationship(type: "HAS_DATA_TYPE", direction: OUT)
     struct: Struct! @relationship(type: "HAS_FIELD", direction: IN, properties: "HasNameRel")
-}
-
-type DataType implements Hashable @mutation(operations: []) @limit(default: 5000, max: 5000) {
-    hash: String! @unique
-    type: String!
-    name: String
-    array_counter: Int
-    bit_position: Int
-    bit_length: Int
-    has_data_type: DataType @relationship(type: "HAS_DATA_TYPE", direction: OUT)
 }
 
 # custom types not part of Data model
