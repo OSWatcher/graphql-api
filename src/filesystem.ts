@@ -12,9 +12,15 @@ async function walk(
     tx: ManagedTransaction,
     parent: NonNullable<PathEntryResult>,
     path: string,
+    deadEnds: Set<string> = new Set(),
 ): Promise<PathEntryResult> {
-    if (/^\/*$/.test(path)) {
+    if (path === "") {
         return parent;
+    }
+    // The rest of the path is always a suffix, so its length identifies it
+    const state = `${parent.hash}:${path.length}`;
+    if (deadEnds.has(state)) {
+        return null;
     }
 
     const result = await tx.run(GET_CHILDREN_ON_PATH(parent.label), {
@@ -27,6 +33,7 @@ async function walk(
             tx,
             { hash: record.get("hash"), label: record.get("label") },
             path.slice(name.length + 1),
+            deadEnds,
         );
         if (found) {
             return found;
@@ -34,9 +41,12 @@ async function walk(
     }
 
     // Not part of a name: accept "//" as a single separator
-    return path.startsWith("/")
-        ? walk(tx, parent, path.replace(/^\/+/, ""))
-        : null;
+    if (path.startsWith("/")) {
+        return walk(tx, parent, path.replace(/^\/+/, ""), deadEnds);
+    }
+
+    deadEnds.add(state);
+    return null;
 }
 
 export async function get_path_entry(
