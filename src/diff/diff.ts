@@ -65,12 +65,26 @@ export async function diffNodesAtInternal(
         return { total_count: 0, items: [] };
     }
 
-    // Determine the actual label to use for diffing
-    // Use the label from whichever node exists (prefer base if both exist)
-    const actualLabel =
-        base_entry_result?.label ??
-        diffee_entry_result?.label ??
-        parent_label;
+    // One procedure call handles a single label. When the path changed type
+    // (e.g. a directory became a symlink), diff each side alone: DEL then NEW.
+    const diffs =
+        base_entry_result &&
+        diffee_entry_result &&
+        base_entry_result.label !== diffee_entry_result.label
+            ? [
+                  { label: base_entry_result.label, base: base_entry_at, diffee: null },
+                  { label: diffee_entry_result.label, base: null, diffee: diffee_entry_at },
+              ]
+            : [
+                  {
+                      label:
+                          base_entry_result?.label ??
+                          diffee_entry_result?.label ??
+                          parent_label,
+                      base: base_entry_at,
+                      diffee: diffee_entry_at,
+                  },
+              ];
 
     const diff_nodes_at_result: DiffNodesAtResult = {
         total_count: 0,
@@ -82,31 +96,33 @@ export async function diffNodesAtInternal(
     const offset = options?.offset ?? 0;
     const status_filter = options?.status_filter ?? [];
 
-    for await (const diff_obj of diffTreesIterative(
-        driver,
-        actualLabel,
-        at_path,
-        base_entry_at,
-        diffee_entry_at,
-        max_depth,
-        filter,
-        with_intermediates,
-        status_filter,
-    )) {
-        if (skipped < offset) {
-            skipped++;
-            diff_nodes_at_result.total_count++;
-            continue;
-        }
+    for (const { label, base, diffee } of diffs) {
+        for await (const diff_obj of diffTreesIterative(
+            driver,
+            label,
+            at_path,
+            base,
+            diffee,
+            max_depth,
+            filter,
+            with_intermediates,
+            status_filter,
+        )) {
+            if (skipped < offset) {
+                skipped++;
+                diff_nodes_at_result.total_count++;
+                continue;
+            }
 
-        if (added < limit) {
-            diff_nodes_at_result.items.push({
-                ...diff_obj,
-                path: path.relative(at_path, diff_obj.path),
-            });
-            added++;
+            if (added < limit) {
+                diff_nodes_at_result.items.push({
+                    ...diff_obj,
+                    path: path.relative(at_path, diff_obj.path),
+                });
+                added++;
+            }
+            diff_nodes_at_result.total_count++;
         }
-        diff_nodes_at_result.total_count++;
     }
 
     return diff_nodes_at_result;
