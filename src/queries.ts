@@ -277,14 +277,16 @@ export const FETCH_COMMIT_HISTORY_BACKWARD_QUERY = `
 MATCH (start:Commit {hash: $commit_hash})-[:HAS_PREVIOUS*0..]->(c:Commit)
 OPTIONAL MATCH (c)-[:HAS_PREVIOUS]->(previous:Commit)
 OPTIONAL MATCH (c)<-[:HAS_PREVIOUS]-(next:Commit)
-RETURN c, previous, COLLECT(next) AS nextCommits
+OPTIONAL MATCH (c)-[:OWNS_FILESYSTEM]->(filesystem:Tree)
+RETURN c, previous, filesystem, COLLECT(next) AS nextCommits
 `;
 
 export const FETCH_COMMIT_HISTORY_FORWARD_QUERY = `
 MATCH (start:Commit {hash: $commit_hash})<-[:HAS_PREVIOUS*0..]-(c:Commit)
 OPTIONAL MATCH (c)-[:HAS_PREVIOUS]->(previous:Commit)
 OPTIONAL MATCH (c)<-[:HAS_PREVIOUS]-(next:Commit)
-RETURN c, previous, COLLECT(next) AS nextCommits
+OPTIONAL MATCH (c)-[:OWNS_FILESYSTEM]->(filesystem:Tree)
+RETURN c, previous, filesystem, COLLECT(next) AS nextCommits
 `;
 
 // which kinds of data were extracted from the files of a commit

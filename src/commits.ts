@@ -29,15 +29,17 @@ async function* fetch_commit_history(
             const commitNode = record.get("c");
             const nextCommits = record.get("nextCommits");
             const previous = record.get("previous");
+            const filesystem = record.get("filesystem");
 
-            // Note: filesystem relationship is not populated in fetchCommitHistory
-            // for performance reasons. It will be resolved by GraphQL when requested.
+            // Only these fields are filled: GraphQL does not resolve the
+            // relationships of the objects a custom resolver returns
             const commit: Commit = {
                 ...commitNode.properties,
                 next: nextCommits.map(
                     (nextCommit: Node) => nextCommit.properties,
                 ),
                 previous: previous ? previous.properties : null,
+                filesystem: filesystem ? filesystem.properties : null,
                 nextConnection: {
                     edges: nextCommits.map((nextCommit: Node) => ({
                         cursor: btoa(nextCommit.properties.hash),
@@ -69,8 +71,15 @@ async function* fetch_commit_history(
                           },
                       },
                 filesystemConnection: {
-                    edges: [],
-                    totalCount: 0,
+                    edges: filesystem
+                        ? [
+                              {
+                                  cursor: btoa(filesystem.properties.hash),
+                                  node: filesystem.properties,
+                              },
+                          ]
+                        : [],
+                    totalCount: filesystem ? 1 : 0,
                     pageInfo: { hasNextPage: false, hasPreviousPage: false },
                 },
             };
