@@ -31,6 +31,10 @@ import {
 /** `search` builds its whole answer in memory; `searchStream` has no limit. */
 const MAX_SEARCH_RESULTS = 10_000;
 
+const SEARCH_TIMEOUT_MS = 10 * 60 * 1000;
+/** Searching the whole history for a symbol legitimately takes over 20 minutes. */
+const SEARCH_STREAM_TIMEOUT_MS = 60 * 60 * 1000;
+
 export const resolvers = (driver: Driver, _ogm: OGM) => {
     return {
         Subscription: {
@@ -42,6 +46,7 @@ export const resolvers = (driver: Driver, _ogm: OGM) => {
                     return search(
                         driver,
                         SearchInputSchema.parse(argsObj.input),
+                        SEARCH_STREAM_TIMEOUT_MS,
                     );
                 },
                 resolve: (result: SearchResult) => result,
@@ -185,7 +190,7 @@ export const resolvers = (driver: Driver, _ogm: OGM) => {
                 const argsObj = args as { input: any };
                 const input = SearchInputSchema.parse(argsObj.input);
 
-                const matches = search(driver, input);
+                const matches = search(driver, input, SEARCH_TIMEOUT_MS);
                 // Client gone: stop searching. Over WebSocket there is no `req`.
                 context?.req?.res?.once("close", () => matches.return?.());
 

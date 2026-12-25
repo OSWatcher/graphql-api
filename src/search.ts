@@ -1,4 +1,4 @@
-import { Driver, Session } from "neo4j-driver";
+import { Driver, Session, Transaction } from "neo4j-driver";
 import {
     buildCommitRangeQuery,
     searchFSInCommitsQuery,
@@ -15,12 +15,6 @@ import { resolveRef } from "./commits.js";
 
 /** Rows kept in memory while the client reads slower than Neo4j produces. */
 const MAX_QUEUED_RESULTS = 1000;
-
-/**
- * Safety net for a search nobody can cancel any more. High on purpose: a search
- * over the whole history legitimately streams for minutes.
- */
-const SEARCH_TIMEOUT_MS = 10 * 60 * 1000;
 
 // Merge multiple async generators, yielding results as they arrive from any
 // source. The first source to fail fails the merged generator.
@@ -105,7 +99,7 @@ type OmniSearchInput = {
 
 async function* search_fs_fullpath(
     driver: Driver,
-    openSession: () => Session,
+    openTransaction: () => { session: Session; tx: Transaction },
     search_expr: string,
     commit_range: CommitRange,
     case_sensitive: boolean = false,
@@ -124,8 +118,7 @@ async function* search_fs_fullpath(
         endHash !== null,
     );
 
-    const session = openSession();
-    const tx = session.beginTransaction({ timeout: SEARCH_TIMEOUT_MS });
+    const { session, tx } = openTransaction();
 
     try {
         // First, get the commits in the specified range
@@ -172,7 +165,7 @@ async function* search_fs_fullpath(
 
 async function* search_registry(
     driver: Driver,
-    openSession: () => Session,
+    openTransaction: () => { session: Session; tx: Transaction },
     search_expr: string,
     commit_range: CommitRange,
     case_sensitive: boolean = false,
@@ -191,8 +184,7 @@ async function* search_registry(
         endHash !== null,
     );
 
-    const session = openSession();
-    const tx = session.beginTransaction({ timeout: SEARCH_TIMEOUT_MS });
+    const { session, tx } = openTransaction();
 
     try {
         // First, get the commits in the specified range
@@ -237,7 +229,7 @@ async function* search_registry(
 
 async function* search_symbol(
     driver: Driver,
-    openSession: () => Session,
+    openTransaction: () => { session: Session; tx: Transaction },
     search_expr: string,
     commit_range: CommitRange,
     case_sensitive: boolean = false,
@@ -256,8 +248,7 @@ async function* search_symbol(
         endHash !== null,
     );
 
-    const session = openSession();
-    const tx = session.beginTransaction({ timeout: SEARCH_TIMEOUT_MS });
+    const { session, tx } = openTransaction();
 
     try {
         // First, get the commits in the specified range
@@ -302,7 +293,7 @@ async function* search_symbol(
 
 async function* search_struct(
     driver: Driver,
-    openSession: () => Session,
+    openTransaction: () => { session: Session; tx: Transaction },
     search_expr: string,
     commit_range: CommitRange,
     case_sensitive: boolean = false,
@@ -321,8 +312,7 @@ async function* search_struct(
         endHash !== null,
     );
 
-    const session = openSession();
-    const tx = session.beginTransaction({ timeout: SEARCH_TIMEOUT_MS });
+    const { session, tx } = openTransaction();
 
     try {
         // First, get the commits in the specified range
@@ -369,20 +359,26 @@ async function* search_struct(
  * Search the commits in range. `return()` cancels the search at once by closing
  * its sessions: a plain async generator would only see it at the next row,
  * which may never come.
+ *
+ * @param timeoutMs Safety net for a search nobody can cancel any more
  */
 function search(
     driver: Driver,
     input: OmniSearchInput,
+    timeoutMs: number,
 ): AsyncIterableIterator<OmniSearchResult> {
     const sessions: Session[] = [];
     let cancelled = false;
-    const openSession = () => {
+    const openTransaction = () => {
         if (cancelled) {
             throw new Error("Search cancelled");
         }
         const session = driver.session();
         sessions.push(session);
-        return session;
+        return {
+            session,
+            tx: session.beginTransaction({ timeout: timeoutMs }),
+        };
     };
 
     const entityTypes = input.entity_types ?? [
@@ -401,7 +397,7 @@ function search(
             generators.push(
                 search_fs_fullpath(
                     driver,
-                    openSession,
+                    openTransaction,
                     input.search_term,
                     input.commit_range,
                     caseSensitive,
@@ -411,7 +407,7 @@ function search(
             generators.push(
                 search_registry(
                     driver,
-                    openSession,
+                    openTransaction,
                     input.search_term,
                     input.commit_range,
                     caseSensitive,
@@ -421,7 +417,7 @@ function search(
             generators.push(
                 search_symbol(
                     driver,
-                    openSession,
+                    openTransaction,
                     input.search_term,
                     input.commit_range,
                     caseSensitive,
@@ -431,7 +427,7 @@ function search(
             generators.push(
                 search_struct(
                     driver,
-                    openSession,
+                    openTransaction,
                     input.search_term,
                     input.commit_range,
                     caseSensitive,
