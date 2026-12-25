@@ -27,6 +27,11 @@ import cors from "cors";
 import { createServer } from "http";
 import { WebSocketServer } from "ws";
 import { useServer } from "graphql-ws/use/ws";
+import {
+    createErrorFormatter,
+    maxFieldsRule,
+    webSocketLimits,
+} from "./graphql-limits.js";
 
 dotenv.config();
 
@@ -96,7 +101,7 @@ const typeDefs = readFileSync("./type-defs.graphql").toString("utf-8");
 const ogm = new OGM({ typeDefs, driver });
 await ogm.init();
 
-const isProduction = env.NODE_ENV === "production";
+const formatError = createErrorFormatter(env.NODE_ENV === "production");
 
 async function main() {
     try {
@@ -170,9 +175,7 @@ async function main() {
                         `WebSocket disconnected from ${ip} (${currentConnections - 1} remaining)`,
                     );
                 },
-                onError: (ctx, message, errors) => {
-                    console.error("WebSocket error:", message, errors);
-                },
+                ...webSocketLimits(formatError),
             },
             wsServer,
         );
@@ -220,84 +223,8 @@ async function main() {
                     },
                 },
             ],
-            validationRules: [
-                // Prevent complex queries by limiting field count
-                (context: any) => {
-                    let fieldCount = 0;
-                    return {
-                        Field() {
-                            fieldCount++;
-                            if (fieldCount > 100) {
-                                // Max 100 fields per query
-                                context.reportError(
-                                    new Error(
-                                        "Query complexity exceeded: too many fields requested",
-                                    ),
-                                );
-                            }
-                        },
-                    };
-                },
-            ],
-            formatError: (err) => {
-                // Log full error details for debugging (server-side only)
-                console.error("GraphQL Error:", {
-                    message: err.message,
-                    path: err.path,
-                    extensions: err.extensions,
-                });
-
-                // Sanitize error messages to prevent information disclosure
-                const isSensitiveError =
-                    err.message.includes("Neo4j") ||
-                    err.message.includes("Cypher") ||
-                    err.message.includes("database") ||
-                    err.message.includes("driver") ||
-                    err.message.includes("session") ||
-                    err.message.includes("transaction");
-
-                if (isSensitiveError) {
-                    // Return generic error, hide internal details
-                    return {
-                        message: "An internal error occurred",
-                        extensions: {
-                            code:
-                                err.extensions?.code || "INTERNAL_SERVER_ERROR",
-                        },
-                    };
-                }
-
-                // For validation errors (from Zod), return helpful messages
-                if (err.extensions?.code === "BAD_USER_INPUT") {
-                    return {
-                        message: err.message,
-                        extensions: {
-                            code: "BAD_USER_INPUT",
-                            // Don't include stack traces or internal details
-                        },
-                    };
-                }
-
-                // In production, always hide stack traces
-                if (isProduction) {
-                    return {
-                        message: err.message,
-                        extensions: {
-                            code:
-                                err.extensions?.code || "INTERNAL_SERVER_ERROR",
-                        },
-                    };
-                }
-
-                // In development, return error but still sanitize stack traces
-                return {
-                    message: err.message,
-                    extensions: {
-                        code: err.extensions?.code,
-                        // Stack traces only in development logs, not to client
-                    },
-                };
-            },
+            validationRules: [maxFieldsRule],
+            formatError,
         });
 
         // Start Apollo Server
