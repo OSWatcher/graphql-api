@@ -15,6 +15,7 @@ import {
 import { get_path_entry } from "./filesystem.js";
 import { search } from "./search.js";
 import { git_log, git_log_stream } from "./git-log/index.js";
+import { GraphQLError } from "graphql";
 import { Driver } from "neo4j-driver";
 import { OGM } from "@neo4j/graphql-ogm";
 import {
@@ -27,27 +28,23 @@ import {
     GitLogArgsSchema,
 } from "./validation.js";
 
+/** `search` builds its whole answer in memory; `searchStream` has no limit. */
+const MAX_SEARCH_RESULTS = 10_000;
+
 export const resolvers = (driver: Driver, _ogm: OGM) => {
     return {
         Subscription: {
             searchStream: {
-                subscribe: async function* (
-                    _source: unknown,
-                    args: unknown,
-                    _context: any,
-                ) {
-                    // Validate input
+                // Returns the search itself, not a generator around it, so that
+                // a client leaving reaches its return() and cancels it
+                subscribe: (_source: unknown, args: unknown) => {
                     const argsObj = args as { input: any };
-                    const input = SearchInputSchema.parse(argsObj.input);
-
-                    // Stream results from Neo4j
-                    for await (const result of search(driver, input)) {
-                        // Wrap each result in subscription envelope
-                        yield {
-                            searchStream: result,
-                        };
-                    }
+                    return search(
+                        driver,
+                        SearchInputSchema.parse(argsObj.input),
+                    );
                 },
+                resolve: (result: SearchResult) => result,
             },
             gitLogStream: {
                 subscribe: async function* (
@@ -183,13 +180,23 @@ export const resolvers = (driver: Driver, _ogm: OGM) => {
                 const { commit_hash } = validatedArgs;
                 return get_blobs_with_symbols(driver, commit_hash);
             },
-            async search(_source: unknown, args: unknown, _context: any) {
+            async search(_source: unknown, args: unknown, context: any) {
                 // Validate input
                 const argsObj = args as { input: any };
                 const input = SearchInputSchema.parse(argsObj.input);
 
+                const matches = search(driver, input);
+                // Client gone: stop searching. Over WebSocket there is no `req`.
+                context?.req?.res?.once("close", () => matches.return?.());
+
                 const results: SearchResult[] = [];
-                for await (const result of search(driver, input)) {
+                for await (const result of matches) {
+                    if (results.length === MAX_SEARCH_RESULTS) {
+                        throw new GraphQLError(
+                            `Too many results (over ${MAX_SEARCH_RESULTS}): narrow the search, or use the searchStream subscription`,
+                            { extensions: { code: "BAD_USER_INPUT" } },
+                        );
+                    }
                     results.push(result);
                 }
                 return results;
