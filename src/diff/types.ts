@@ -6,5 +6,4 @@ export enum NodeType {
     Symbol = "Symbol",
     Struct = "Struct",
     StructField = "StructField",
-    DataType = "DataType",
 }
