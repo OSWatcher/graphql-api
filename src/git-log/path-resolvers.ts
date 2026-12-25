@@ -6,7 +6,10 @@ import {
     GET_REGISTRY_ROOT_QUERY,
     GET_STRUCT_ROOT_QUERY,
     GET_SYMBOL_ROOT_QUERY,
+    HAS_ANY_STRUCT_QUERY,
+    HAS_ANY_SYMBOL_QUERY,
 } from "../queries.js";
+import { get_path_entry } from "../filesystem.js";
 import { parseStructPath, parseSymbolPath } from "./path-parser.js";
 
 /**
@@ -36,10 +39,10 @@ export async function get_entity_root(
                 return await get_registry_root(session, commit_hash, path);
 
             case EntityType.Struct:
-                return await get_struct_root(session, commit_hash, path);
+                return await get_struct_root(driver, session, commit_hash, path);
 
             case EntityType.Symbol:
-                return await get_symbol_root(session, commit_hash, path);
+                return await get_symbol_root(driver, session, commit_hash, path);
 
             default:
                 throw new Error(`Unknown entity type: ${entity_type}`);
@@ -116,12 +119,41 @@ async function get_registry_root(
 }
 
 /**
+ * Tells "this struct or symbol is not in this commit" from "we don't know":
+ * a file that is there but was never analyzed says nothing about its content.
+ */
+async function is_extracted(
+    driver: Driver,
+    session: Session,
+    commit_hash: string,
+    blob_path: string,
+    has_any_query: string,
+): Promise<boolean> {
+    const fs_root = await get_filesystem_root(session, commit_hash, blob_path);
+    if (!fs_root?.root_hash) {
+        return false;
+    }
+
+    const file = await get_path_entry(driver, "Tree", fs_root.root_hash, blob_path);
+    if (!file) {
+        // No file, so nothing inside it either
+        return true;
+    }
+
+    const result = await session.executeRead((tx: ManagedTransaction) =>
+        tx.run(has_any_query, { blob_hash: file.hash }),
+    );
+    return result.records.length > 0;
+}
+
+/**
  * Get struct root for a commit.
  * Finds the PE blob and returns the Struct node.
  * Path format: /Windows/System32/ntoskrnl.exe::_KPROCESS
  *   or /Windows/System32/ntoskrnl.exe::_PEB_LDR_DATA/InMemoryOrderModuleList
  */
 async function get_struct_root(
+    driver: Driver,
     session: Session,
     commit_hash: string,
     path: string,
@@ -137,8 +169,16 @@ async function get_struct_root(
     );
 
     if (result.records.length === 0) {
-        // Struct doesn't exist in this commit
-        return null;
+        const known = await is_extracted(
+            driver,
+            session,
+            commit_hash,
+            parsed.blob_path,
+            HAS_ANY_STRUCT_QUERY,
+        );
+        return known
+            ? { root_hash: null, root_label: "Struct", remaining_path: parsed.remaining_path }
+            : null;
     }
 
     const root_hash = result.records[0].get("root_hash");
@@ -157,6 +197,7 @@ async function get_struct_root(
  * Symbols are leaf nodes — remaining_path is always empty.
  */
 async function get_symbol_root(
+    driver: Driver,
     session: Session,
     commit_hash: string,
     path: string,
@@ -172,8 +213,16 @@ async function get_symbol_root(
     );
 
     if (result.records.length === 0) {
-        // Symbol doesn't exist in this commit
-        return null;
+        const known = await is_extracted(
+            driver,
+            session,
+            commit_hash,
+            parsed.blob_path,
+            HAS_ANY_SYMBOL_QUERY,
+        );
+        return known
+            ? { root_hash: null, root_label: "Symbol", remaining_path: "" }
+            : null;
     }
 
     const root_hash = result.records[0].get("root_hash");

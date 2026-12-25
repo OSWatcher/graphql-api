@@ -30,7 +30,7 @@ type CommitWithRoot = {
  * @param startHash Starting commit hash
  * @param endHash Ending commit hash (or null for open-ended)
  * @param commit_range Commit range parameters
- * @returns Array of Commit objects in query order (newest to oldest for BACKWARD)
+ * @returns Commits in query order (newest first for BACKWARD, oldest first for FORWARD)
  */
 async function fetchCommitsInRange(
     driver: Driver,
@@ -65,8 +65,8 @@ async function fetchCommitsInRange(
  * Process a pair of commits to find differences at the specified path.
  *
  * @param driver Neo4j driver instance
- * @param prev Previous commit with its entity root, or null for first appearance
- * @param current Current commit with its entity root
+ * @param prev Older commit with its entity root, or null when there is none
+ * @param current Newer commit with its entity root
  * @param path Original entity path (for output)
  * @param status_filter Filter for diff statuses
  * @returns DiffItem if changes were found, null otherwise
@@ -112,11 +112,48 @@ async function processCommitPair(
 }
 
 /**
+ * Pairs each commit with the one before it, as [older, newer]. The oldest commit
+ * is paired with null. Commits where nothing is known about the entity (e.g.
+ * hive not extracted) are left out.
+ *
+ * @param commits Commits, oldest first
+ * @param newestFirst Order in which the pairs are produced
+ */
+async function* commitPairs(
+    driver: Driver,
+    commits: Commit[],
+    newestFirst: boolean,
+    entity_type: EntityType,
+    path: string,
+): AsyncGenerator<[CommitWithRoot | null, CommitWithRoot]> {
+    let last: CommitWithRoot | null = null;
+
+    for (const commit of newestFirst ? [...commits].reverse() : commits) {
+        const root = await get_entity_root(driver, commit.hash, entity_type, path);
+        if (!root) {
+            continue;
+        }
+
+        const current: CommitWithRoot = { commit, root };
+        if (!newestFirst) {
+            yield [last, current];
+        } else if (last) {
+            yield [current, last];
+        }
+        last = current;
+    }
+
+    if (newestFirst && last) {
+        yield [null, last];
+    }
+}
+
+/**
  * Async generator that yields git log entries for an entity across commit history.
  * Tracks changes to a specific entity path across multiple commits.
  *
- * Uses a sliding window approach for streaming - yields results as soon as
- * we have a valid pair, without waiting for all entity root resolutions.
+ * Yields results as soon as we have a valid pair, without waiting for all
+ * entity root resolutions.
  *
  * @param driver Neo4j driver instance
  * @param path Entity path to track
@@ -147,12 +184,12 @@ export async function* git_log_stream(
         return;
     }
 
-    // Commits from query are in newest→oldest order
-    // ASC reverses to oldest→newest (chronological), giving correct diff semantics
-    const order = options?.order ?? "DESC";
-    if (order === "ASC") {
+    // The query returns commits in traversal order. Put the oldest first, so
+    // that changes always read from older to newer, whatever the output order.
+    if (commit_range.direction !== CommitHistoryDirection.Forward) {
         commits.reverse();
     }
+    const newestFirst = (options?.order ?? "DESC") === "DESC";
 
     // Initialize pagination and filters
     const pagination = new PaginationTracker(
@@ -161,26 +198,17 @@ export async function* git_log_stream(
     );
     const status_filter = options?.status_filter?.map((s) => String(s)) ?? [];
 
-    // Sliding window processing
-    let prevCommitWithRoot: CommitWithRoot | null = null;
-
-    for (const commit of commits) {
-        // Resolve entity root for this commit
-        const root = await get_entity_root(driver, commit.hash, entity_type, path);
-        if (!root) {
-            // Entity doesn't exist in this commit (e.g., hive not extracted)
-            continue;
-        }
-
-        const currentCommitWithRoot: CommitWithRoot = { commit, root };
-
-        // Always diff against the previous resolved commit. When there is no
-        // previous commit yet, processCommitPair treats this as the entity's
-        // first appearance and yields NEW entries with a null base commit.
+    for await (const [older, newer] of commitPairs(
+        driver,
+        commits,
+        newestFirst,
+        entity_type,
+        path,
+    )) {
         const diff = await processCommitPair(
             driver,
-            prevCommitWithRoot,
-            currentCommitWithRoot,
+            older,
+            newer,
             path,
             status_filter,
         );
@@ -190,8 +218,8 @@ export async function* git_log_stream(
 
             if (action === "yield" || action === "stop") {
                 yield {
-                    base_commit: prevCommitWithRoot?.commit ?? null,
-                    diffee_commit: currentCommitWithRoot.commit,
+                    base_commit: older?.commit ?? null,
+                    diffee_commit: newer.commit,
                     diff,
                 };
 
@@ -201,9 +229,6 @@ export async function* git_log_stream(
             }
             // "skip" - continue to next iteration without yielding
         }
-
-        // Slide the window forward
-        prevCommitWithRoot = currentCommitWithRoot;
     }
 }
 

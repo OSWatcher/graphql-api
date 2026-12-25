@@ -173,7 +173,7 @@ type BlobWithSymbols @query(read: false, aggregate: false) @mutation(operations:
 }
 
 type GitLogEntry @query(read: false, aggregate: false) @mutation(operations: []) {
-    # Older commit (null for first appearance in history)
+    # Older commit (null when there is no earlier commit to compare with)
     base_commit: Commit
     # Newer commit where change is visible
     diffee_commit: Commit!

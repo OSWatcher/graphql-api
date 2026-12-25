@@ -357,3 +357,14 @@ WHERE '/' + apoc.text.join([rel in fs_rels | rel.name], '/') = $blob_path
   AND symbol_rel.name = $symbol_name
 RETURN symbol.hash as root_hash
 `;
+
+// git log - was this file analyzed at all?
+export const HAS_ANY_STRUCT_QUERY = `
+MATCH (:Blob {hash: $blob_hash})-[:HAS_STRUCT]->(s:Struct)
+RETURN s.hash LIMIT 1
+`;
+
+export const HAS_ANY_SYMBOL_QUERY = `
+MATCH (:Blob {hash: $blob_hash})-[:HAS_SYMBOL]->(s:Symbol)
+RETURN s.hash LIMIT 1
+`;
