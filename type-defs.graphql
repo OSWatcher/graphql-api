@@ -252,7 +252,7 @@ type Query {
     fetchCommitHistory(commit_hash: String!, direction: CommitHistoryDirection = BACKWARD): [Commit!]!
     # given a node hash, traverse the children nodes following the path
     traversePath(parent_label: String!, tree_hash: String!, path: String!): String
-    # get all the possibile data labels associated with an os
+    # data extracted from the files of a commit: WinRegKey, Symbol, Struct
     getCommitExtractedDataLabels(commit_hash: String!): [String!]!
     # search
     search(input: SearchInput!): [SearchResult!]!
