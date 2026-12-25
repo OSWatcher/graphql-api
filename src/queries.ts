@@ -95,7 +95,7 @@ WITH start, end, trackedCommits`;
 
     // Add traversal pattern
     query += `
-MATCH (start)${relationshipPattern}`;
+MATCH path = (start)${relationshipPattern}`;
 
     // Add WHERE clauses
     const whereClauses: string[] = [];
@@ -118,8 +118,10 @@ MATCH (start)${relationshipPattern}`;
 WHERE ${whereClauses.join(" AND ")}`;
     }
 
+    // Nearest first: git log relies on this order to pair commits
     query += `
-RETURN c as commit`;
+RETURN c as commit
+ORDER BY length(path)`;
 
     return query;
 }

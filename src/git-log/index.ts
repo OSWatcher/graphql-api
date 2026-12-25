@@ -184,8 +184,8 @@ export async function* git_log_stream(
         return;
     }
 
-    // The query returns commits in traversal order. Put the oldest first, so
-    // that changes always read from older to newer, whatever the output order.
+    // The query returns the commits nearest to startRef first. Put the oldest
+    // first, so that changes always read from older to newer, whatever the output order.
     if (commit_range.direction !== CommitHistoryDirection.Forward) {
         commits.reverse();
     }

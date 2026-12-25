@@ -135,8 +135,8 @@ async function is_extracted(
     }
 
     const file = await get_path_entry(driver, "Tree", fs_root.root_hash, blob_path);
-    if (!file) {
-        // No file, so nothing inside it either
+    if (file?.label !== "Blob") {
+        // No such file, so nothing inside it either
         return true;
     }
 
