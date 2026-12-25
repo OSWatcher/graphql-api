@@ -10,12 +10,13 @@ import { cleanEnv, str, url, bool, num } from "envalid";
 import { createConstraintsIfNotExists } from "./constraints.js";
 import { resolvers } from "./resolvers.js";
 import { createRestRouter } from "./rest-routes.js";
+import { createRateLimit, getClientIp, TRUSTED_PROXIES } from "./rate-limit.js";
 // Sensitive registry value redaction (ProductId, DigitalProductId, etc.) is
 // disabled by default for the open-source release -- see the commented-out
 // plugin block below and docs/reference/access-restrictions.md. Uncomment
 // to re-enable.
 // import { filterSensitiveRegistryValues } from "./registry-response-filter.js";
-import express, { Request, Response } from "express";
+import express, { Request } from "express";
 import { expressMiddleware } from "@as-integrations/express5";
 // The API is public, read-only and unauthenticated: no cookies, no
 // Authorization header, nothing a browser could be tricked into attaching. An
@@ -97,37 +98,6 @@ await ogm.init();
 
 const isProduction = env.NODE_ENV === "production";
 
-// Simple in-memory rate limiter
-const rateLimiter = new Map<string, { count: number; resetTime: number }>();
-
-const createRateLimit = (maxRequests: number, windowMs: number) => {
-    return (req: Request, res: Response, next: Function) => {
-        const clientId = req.ip || req.headers["x-forwarded-for"] || "unknown";
-        const now = Date.now();
-        const key = String(clientId);
-
-        const clientData = rateLimiter.get(key);
-
-        // Reset window if expired
-        if (!clientData || now > clientData.resetTime) {
-            rateLimiter.set(key, { count: 1, resetTime: now + windowMs });
-            return next();
-        }
-
-        // Check if limit exceeded
-        if (clientData.count >= maxRequests) {
-            return res.status(429).json({
-                error: "Too many requests. Please try again later.",
-                retryAfter: Math.ceil((clientData.resetTime - now) / 1000),
-            });
-        }
-
-        // Increment count
-        clientData.count++;
-        next();
-    };
-};
-
 async function main() {
     try {
         const instanciatedResolvers = resolvers(driver, ogm);
@@ -142,6 +112,7 @@ async function main() {
 
         // Create Express app and HTTP server
         const app = express();
+        app.set("trust proxy", TRUSTED_PROXIES);
         const httpServer = createServer(app);
 
         // Track WebSocket connections per IP for rate limiting
@@ -157,13 +128,17 @@ async function main() {
         });
 
         // Set up WebSocket subscription handler with security
-        const serverCleanup = useServer(
+        const serverCleanup = useServer<
+            Record<string, unknown>,
+            { clientIp: string }
+        >(
             {
                 schema,
                 context: async () => ({}),
                 onConnect: async (ctx) => {
-                    const ip =
-                        ctx.extra.request.socket.remoteAddress || "unknown";
+                    const ip = getClientIp(app, ctx.extra.request) ?? "unknown";
+                    // The address can no longer be read once the socket closes
+                    ctx.extra.clientIp = ip;
                     console.log(`WebSocket connecting from ${ip}`);
 
                     // Rate limit connections per IP
@@ -184,8 +159,7 @@ async function main() {
                 },
                 onDisconnect: async (ctx) => {
                     // Clean up connection tracking
-                    const ip =
-                        ctx.extra.request.socket.remoteAddress || "unknown";
+                    const ip = ctx.extra.clientIp ?? "unknown";
                     const currentConnections = wsConnections.get(ip) || 1;
                     if (currentConnections <= 1) {
                         wsConnections.delete(ip);
