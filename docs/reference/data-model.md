@@ -343,7 +343,7 @@ type HasNameRel @relationshipProperties {
 
 - [Query Optimization](../explanation/query-optimization.md) - CALL {} subquery pattern
 - [GraphQL Schema](../../type-defs.graphql) - Full type definitions
-- [CLAUDE.md](../../CLAUDE.md) - Development patterns
+- [AGENTS.md](../../AGENTS.md) - Commands, code map and gotchas
 
 ## Additional Resources
 

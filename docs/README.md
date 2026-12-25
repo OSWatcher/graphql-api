@@ -68,7 +68,7 @@ When adding new documentation:
 
 - **Repository**: [OSWatcher/graphql-api](https://github.com/OSWatcher/graphql-api)
 - **Main README**: [../README.md](../README.md) - Project setup and configuration
-- **CLAUDE.md**: [../CLAUDE.md](../CLAUDE.md) - Development guidelines for AI assistants
+- **AGENTS.md**: [../AGENTS.md](../AGENTS.md) - Commands, code map and gotchas for coding agents
 
 ## Additional Resources
 
