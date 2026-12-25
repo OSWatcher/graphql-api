@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, jest } from "@jest/globals";
+import { afterEach, beforeAll, describe, expect, it, jest } from "@jest/globals";
 import express from "express";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -30,16 +30,20 @@ async function listenApi(s3Handler: http.RequestListener): Promise<string> {
 }
 
 describe("GET /blob/:hash", () => {
+    // Not restored: the route may still log after the last test
+    beforeAll(() => {
+        jest.spyOn(console, "log").mockImplementation(() => {});
+        jest.spyOn(console, "warn").mockImplementation(() => {});
+    });
+
     afterEach(() => {
         for (const server of servers.splice(0)) {
             server.closeAllConnections();
             server.close();
         }
-        jest.restoreAllMocks();
     });
 
     it("closes the S3 connection when the client cancels", async () => {
-        jest.spyOn(console, "warn").mockImplementation(() => {});
         let s3Closed = () => {};
         const closed = new Promise<void>((r) => (s3Closed = r));
         const url = await listenApi((_req, res) => {
@@ -61,7 +65,6 @@ describe("GET /blob/:hash", () => {
     }, 3000);
 
     it("closes the client connection when the S3 stream breaks", async () => {
-        jest.spyOn(console, "warn").mockImplementation(() => {});
         const url = await listenApi((_req, res) => {
             res.writeHead(200, { "content-length": 1000 });
             res.write(Buffer.alloc(10), () => res.destroy());
