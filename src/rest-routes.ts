@@ -1,3 +1,5 @@
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { Router, Request, Response } from "express";
 import { BlobHashParamSchema } from "./validation.js";
 import { ZodError } from "zod";
@@ -101,8 +103,9 @@ export const createRestRouter = (
 
             // Stream S3 body to HTTP response
             if (s3Response.Body) {
-                // @ts-ignore - Body is a Readable stream in Node.js
-                s3Response.Body.pipe(res);
+                // Unlike pipe(), closes the S3 stream when the client leaves,
+                // and the client's connection when the S3 stream breaks
+                await pipeline(s3Response.Body as Readable, res);
             } else {
                 return res.status(500).json({
                     error: "Internal Server Error",
@@ -110,6 +113,12 @@ export const createRestRouter = (
                 });
             }
         } catch (error: any) {
+            // Too late for an error response: pipeline() closed the connection
+            if (res.headersSent) {
+                console.warn("Blob download interrupted:", error.message);
+                return;
+            }
+
             console.error("Error in blob download:", error);
 
             // Return validation errors
