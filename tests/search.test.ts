@@ -14,7 +14,7 @@ const row = {
  * Neo4j driver whose search query yields `rowCount` rows and then stays
  * pending, like a real query that finds nothing more, until its session closes.
  */
-function createMockDriver(rowCount: number) {
+function createMockDriver(rowCount: number, failingQuery?: string) {
     let openSessions = 0;
     const driver = {
         session: () => {
@@ -33,6 +33,8 @@ function createMockDriver(rowCount: number) {
                         query.includes("RETURN c as commit")
                             ? Promise.resolve({ records: [row] })
                             : (async function* () {
+                                  if (failingQuery && query.includes(failingQuery))
+                                      throw new Error("Neo4j is down");
                                   for (let i = 0; i < rowCount; i++) yield row;
                                   await closed;
                               })(),
@@ -76,6 +78,15 @@ describe("search", () => {
         void results.return!(undefined);
 
         expect((await pending).done).toBe(true);
+        expect(openSessions()).toBe(0);
+    }, 2000);
+
+    it("closes every session when one entity type fails", async () => {
+        const { driver, openSessions } = createMockDriver(0, "HAS_SYMBOL");
+
+        await expect(search(driver, input(COMMIT)).next()).rejects.toThrow(
+            "Neo4j is down",
+        );
         expect(openSessions()).toBe(0);
     }, 2000);
 

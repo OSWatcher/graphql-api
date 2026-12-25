@@ -443,6 +443,12 @@ function search(
     // Merge and yield results as they arrive from any source
     const results = mergeAsyncGenerators(...generators);
 
+    const cancel = async () => {
+        cancelled = true;
+        results.return(undefined).catch(() => {});
+        await Promise.allSettled(sessions.map((session) => session.close()));
+    };
+
     return {
         async next() {
             try {
@@ -451,15 +457,13 @@ function search(
                 // Closing the sessions makes the running queries fail
                 if (cancelled) return { done: true, value: undefined };
                 console.error("Search failed:", error);
+                // The other entity types are still searching
+                await cancel();
                 throw error;
             }
         },
         async return() {
-            cancelled = true;
-            results.return(undefined).catch(() => {});
-            await Promise.allSettled(
-                sessions.map((session) => session.close()),
-            );
+            await cancel();
             return { done: true, value: undefined };
         },
         [Symbol.asyncIterator]() {
