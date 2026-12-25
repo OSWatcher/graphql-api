@@ -245,4 +245,64 @@ describe("git_log_stream", () => {
             }),
         );
     });
+
+    describe("commit order", () => {
+        const commit = (hash: string) => ({ hash, name: hash, date: hash });
+        const changes = (
+            entries: any[],
+        ) =>
+            entries.map(
+                ({ base_commit, diffee_commit, diff }) =>
+                    `${base_commit?.hash ?? "none"} -> ${diffee_commit.hash} ${diff.status}`,
+            );
+
+        // Added in 2002, removed in 2004; 2003 was never analyzed
+        const roots: Record<string, any> = {
+            "2001": { root_hash: null, root_label: "Struct", remaining_path: "" },
+            "2002": { root_hash: "s", root_label: "Struct", remaining_path: "" },
+            "2003": null,
+            "2004": { root_hash: null, root_label: "Struct", remaining_path: "" },
+        };
+
+        beforeEach(() => {
+            mockGetEntityRoot.mockImplementation(
+                async (_driver, hash) => roots[hash],
+            );
+            mockDiffNodesAtInternal.mockImplementation(
+                async (_driver, { base_node_hash, diffee_node_hash }) => {
+                    const items: any[] = [];
+                    if (!base_node_hash && diffee_node_hash) {
+                        items.push({ status: DiffStatus.New });
+                    } else if (base_node_hash && !diffee_node_hash) {
+                        items.push({ status: DiffStatus.Del });
+                    }
+                    return { total_count: items.length, items };
+                },
+            );
+        });
+
+        const oldestFirst = ["2001 -> 2002 NEW", "2002 -> 2004 DEL"];
+
+        it.each([
+            [CommitHistoryDirection.Backward, "ASC", oldestFirst],
+            [CommitHistoryDirection.Backward, "DESC", [...oldestFirst].reverse()],
+            [CommitHistoryDirection.Forward, "ASC", oldestFirst],
+            [CommitHistoryDirection.Forward, "DESC", [...oldestFirst].reverse()],
+        ] as const)("%s %s", async (direction, order, expected) => {
+            const rows = ["2001", "2002", "2003", "2004"].map(commit);
+            if (direction === CommitHistoryDirection.Backward) rows.reverse();
+
+            const entries = await collect(
+                git_log_stream(
+                    createMockDriver(rows),
+                    "/a.exe::S",
+                    EntityType.Struct,
+                    { startRef: "ref", direction },
+                    { order },
+                ),
+            );
+
+            expect(changes(entries)).toEqual(expected);
+        });
+    });
 });
