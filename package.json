@@ -17,8 +17,8 @@
     "format-check": "prettier --check 'src/*.ts'",
     "lint": "npx eslint . --ext .ts",
     "ccode": "npm run format && npm run lint",
-    "test": "jest",
-    "test:watch": "jest --watch",
+    "test": "NODE_OPTIONS=--experimental-vm-modules jest",
+    "test:watch": "NODE_OPTIONS=--experimental-vm-modules jest --watch",
     "profile": "node --prof dist/src/index.js"
   },
   "keywords": [],
