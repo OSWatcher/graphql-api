@@ -1,4 +1,4 @@
-import { Driver } from "neo4j-driver";
+import { Driver, Session, Transaction } from "neo4j-driver";
 import {
     buildCommitRangeQuery,
     searchFSInCommitsQuery,
@@ -13,48 +13,67 @@ import {
 } from "./ogm-types.js";
 import { resolveRef } from "./commits.js";
 
-// Merge multiple async generators, yielding results as they arrive from any source
+/** Rows kept in memory while the client reads slower than Neo4j produces. */
+const MAX_QUEUED_RESULTS = 1000;
+
+// Merge multiple async generators, yielding results as they arrive from any
+// source. The first source to fail fails the merged generator.
 async function* mergeAsyncGenerators<T>(
     ...generators: AsyncGenerator<T>[]
 ): AsyncGenerator<T> {
     const queue: T[] = [];
+    const failures: unknown[] = [];
     let activeCount = generators.length;
-    let resolve: (() => void) | null = null;
+    let stopped = false;
+    let wakeReader = () => {};
+    let wakeWriters: (() => void)[] = [];
 
-    // Start consuming all generators in parallel
-    const consumers = generators.map(async (gen) => {
-        for await (const value of gen) {
-            queue.push(value);
-            if (resolve) {
-                resolve();
-                resolve = null;
+    const releaseWriters = () => {
+        wakeWriters.forEach((wake) => wake());
+        wakeWriters = [];
+    };
+
+    // Consume all generators in parallel. These promises are not awaited, so
+    // they must never reject: an unhandled rejection kills the process.
+    for (const gen of generators) {
+        void (async () => {
+            try {
+                for await (const value of gen) {
+                    queue.push(value);
+                    wakeReader();
+                    while (queue.length >= MAX_QUEUED_RESULTS && !stopped) {
+                        await new Promise<void>((r) => wakeWriters.push(r));
+                    }
+                    if (stopped) return;
+                }
+            } catch (error) {
+                failures.push(error);
+            } finally {
+                activeCount--;
+                wakeReader();
             }
-        }
-        activeCount--;
-        if (resolve) {
-            resolve();
-            resolve = null;
-        }
-    });
+        })();
+    }
 
     try {
-        // Yield from queue as values arrive
         while (activeCount > 0 || queue.length > 0) {
+            if (failures.length > 0) throw failures[0];
             if (queue.length > 0) {
-                yield queue.shift()!;
-            } else if (activeCount > 0) {
+                const value = queue.shift()!;
+                if (queue.length < MAX_QUEUED_RESULTS) releaseWriters();
+                yield value;
+            } else {
                 await new Promise<void>((r) => {
-                    resolve = r;
+                    wakeReader = r;
                 });
             }
         }
-
-        await Promise.all(consumers);
+        if (failures.length > 0) throw failures[0];
     } finally {
-        // On early exit (e.g., WebSocket disconnect), clean up all inner generators.
-        // This triggers their finally blocks, closing Neo4j sessions.
+        stopped = true;
+        releaseWriters();
         for (const gen of generators) {
-            gen.return(undefined);
+            gen.return(undefined).catch(() => {});
         }
     }
 }
@@ -80,6 +99,7 @@ type OmniSearchInput = {
 
 async function* search_fs_fullpath(
     driver: Driver,
+    openTransaction: () => { session: Session; tx: Transaction },
     search_expr: string,
     commit_range: CommitRange,
     case_sensitive: boolean = false,
@@ -98,8 +118,7 @@ async function* search_fs_fullpath(
         endHash !== null,
     );
 
-    const session = driver.session();
-    const tx = session.beginTransaction();
+    const { session, tx } = openTransaction();
 
     try {
         // First, get the commits in the specified range
@@ -137,7 +156,6 @@ async function* search_fs_fullpath(
 
         await tx.commit();
     } catch (error) {
-        console.error("Error searching filesystem by full path:", error);
         await tx.rollback();
         throw error;
     } finally {
@@ -147,6 +165,7 @@ async function* search_fs_fullpath(
 
 async function* search_registry(
     driver: Driver,
+    openTransaction: () => { session: Session; tx: Transaction },
     search_expr: string,
     commit_range: CommitRange,
     case_sensitive: boolean = false,
@@ -165,8 +184,7 @@ async function* search_registry(
         endHash !== null,
     );
 
-    const session = driver.session();
-    const tx = session.beginTransaction();
+    const { session, tx } = openTransaction();
 
     try {
         // First, get the commits in the specified range
@@ -202,7 +220,6 @@ async function* search_registry(
 
         await tx.commit();
     } catch (error) {
-        console.error("Error searching registry:", error);
         await tx.rollback();
         throw error;
     } finally {
@@ -212,6 +229,7 @@ async function* search_registry(
 
 async function* search_symbol(
     driver: Driver,
+    openTransaction: () => { session: Session; tx: Transaction },
     search_expr: string,
     commit_range: CommitRange,
     case_sensitive: boolean = false,
@@ -230,8 +248,7 @@ async function* search_symbol(
         endHash !== null,
     );
 
-    const session = driver.session();
-    const tx = session.beginTransaction();
+    const { session, tx } = openTransaction();
 
     try {
         // First, get the commits in the specified range
@@ -267,7 +284,6 @@ async function* search_symbol(
 
         await tx.commit();
     } catch (error) {
-        console.error("Error searching symbols:", error);
         await tx.rollback();
         throw error;
     } finally {
@@ -277,6 +293,7 @@ async function* search_symbol(
 
 async function* search_struct(
     driver: Driver,
+    openTransaction: () => { session: Session; tx: Transaction },
     search_expr: string,
     commit_range: CommitRange,
     case_sensitive: boolean = false,
@@ -295,8 +312,7 @@ async function* search_struct(
         endHash !== null,
     );
 
-    const session = driver.session();
-    const tx = session.beginTransaction();
+    const { session, tx } = openTransaction();
 
     try {
         // First, get the commits in the specified range
@@ -332,7 +348,6 @@ async function* search_struct(
 
         await tx.commit();
     } catch (error) {
-        console.error("Error searching structs:", error);
         await tx.rollback();
         throw error;
     } finally {
@@ -340,10 +355,32 @@ async function* search_struct(
     }
 }
 
-async function* search(
+/**
+ * Search the commits in range. `return()` cancels the search at once by closing
+ * its sessions: a plain async generator would only see it at the next row,
+ * which may never come.
+ *
+ * @param timeoutMs Safety net for a search nobody can cancel any more
+ */
+function search(
     driver: Driver,
     input: OmniSearchInput,
-): AsyncGenerator<OmniSearchResult> {
+    timeoutMs: number,
+): AsyncIterableIterator<OmniSearchResult> {
+    const sessions: Session[] = [];
+    let cancelled = false;
+    const openTransaction = () => {
+        if (cancelled) {
+            throw new Error("Search cancelled");
+        }
+        const session = driver.session();
+        sessions.push(session);
+        return {
+            session,
+            tx: session.beginTransaction({ timeout: timeoutMs }),
+        };
+    };
+
     const entityTypes = input.entity_types ?? [
         EntityType.Filesystem,
         EntityType.Registry,
@@ -360,6 +397,7 @@ async function* search(
             generators.push(
                 search_fs_fullpath(
                     driver,
+                    openTransaction,
                     input.search_term,
                     input.commit_range,
                     caseSensitive,
@@ -369,6 +407,7 @@ async function* search(
             generators.push(
                 search_registry(
                     driver,
+                    openTransaction,
                     input.search_term,
                     input.commit_range,
                     caseSensitive,
@@ -378,6 +417,7 @@ async function* search(
             generators.push(
                 search_symbol(
                     driver,
+                    openTransaction,
                     input.search_term,
                     input.commit_range,
                     caseSensitive,
@@ -387,6 +427,7 @@ async function* search(
             generators.push(
                 search_struct(
                     driver,
+                    openTransaction,
                     input.search_term,
                     input.commit_range,
                     caseSensitive,
@@ -396,7 +437,35 @@ async function* search(
     }
 
     // Merge and yield results as they arrive from any source
-    yield* mergeAsyncGenerators(...generators);
+    const results = mergeAsyncGenerators(...generators);
+
+    const cancel = async () => {
+        cancelled = true;
+        results.return(undefined).catch(() => {});
+        await Promise.allSettled(sessions.map((session) => session.close()));
+    };
+
+    return {
+        async next() {
+            try {
+                return await results.next();
+            } catch (error) {
+                // Closing the sessions makes the running queries fail
+                if (cancelled) return { done: true, value: undefined };
+                console.error("Search failed:", error);
+                // The other entity types are still searching
+                await cancel();
+                throw error;
+            }
+        },
+        async return() {
+            await cancel();
+            return { done: true, value: undefined };
+        },
+        [Symbol.asyncIterator]() {
+            return this;
+        },
+    };
 }
 
 export { search };
