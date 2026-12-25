@@ -17,6 +17,9 @@ function createMockDriver() {
             const row: Params = {
                 c: { properties: { hash: child.hash } },
                 child_labels: [child.label],
+                // Same row as returned by the path lookup of #82
+                hash: child.hash,
+                label: child.label,
                 name: "bin",
             };
             return { records: [{ get: (key: string) => row[key] }] };
