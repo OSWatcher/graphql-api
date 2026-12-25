@@ -2,11 +2,11 @@ name: CI
 
 on:
     push:
-        branches:
-            - master
         tags:
             - "*"
     pull_request:
+    # deploy.yml runs this on master before pushing the image
+    workflow_call:
 
 jobs:
     format:
@@ -32,3 +32,22 @@ jobs:
 
             - name: lint
               run: npm run lint
+
+    test:
+        runs-on: ubuntu-latest
+
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 25
+
+            - name: Install deps
+              run: npm ci
+
+            - name: Build
+              run: npm run build
+
+            - name: Test
+              run: npm test
