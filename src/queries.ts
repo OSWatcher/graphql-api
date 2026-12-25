@@ -287,14 +287,21 @@ OPTIONAL MATCH (c)<-[:HAS_PREVIOUS]-(next:Commit)
 RETURN c, previous, COLLECT(next) AS nextCommits
 `;
 
-// get all labels of the commit node
-// also prevent the commit from traversing the other commits through HAS_PREVIOUS
+// which kinds of data were extracted from the files of a commit
+// Looks at the files only: walking on into every registry key and symbol
+// takes about ten times longer
 export const GET_COMMIT_CAPABILITIES_QUERY = `
-    MATCH path=(c:Commit {hash: $commit_hash})-[*]->(n)
-    WHERE NONE(rel IN relationships(path) WHERE type(rel) = 'HAS_PREVIOUS')
-    WITH n, labels(n) AS labels_list
-    UNWIND labels_list AS label
-    RETURN COLLECT(DISTINCT label) AS uniqueLabels
+MATCH (:Commit {hash: $commit_hash})-[:OWNS_FILESYSTEM]->(:Tree)
+      -[:HAS_CHILD_TREE|HAS_CHILD_BLOB*]->(b:Blob)
+WITH DISTINCT b
+WITH max(EXISTS { (b)-[:HAS_WINREG]->() }) AS registry,
+     max(EXISTS { (b)-[:HAS_SYMBOL]->() }) AS symbols,
+     max(EXISTS { (b)-[:HAS_STRUCT]->() }) AS structs
+RETURN [label IN [
+    CASE WHEN registry THEN 'WinRegKey' END,
+    CASE WHEN symbols THEN 'Symbol' END,
+    CASE WHEN structs THEN 'Struct' END
+] WHERE label IS NOT NULL] AS uniqueLabels
 `;
 
 // blobs with symbols/structs for a given commit
