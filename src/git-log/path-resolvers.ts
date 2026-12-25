@@ -89,14 +89,12 @@ async function get_registry_root(
     commit_hash: string,
     path: string,
 ): Promise<EntityRootResult> {
-    // Parse hive name from first path component
-    const pathParts = path.split("/").filter(Boolean);
-    if (pathParts.length === 0) {
+    // Parse hive name from first path component, e.g., "SYSTEM", "SOFTWARE"
+    const [, hiveName, remainingPath] =
+        /^\/*([^/]+)\/?(.*)$/s.exec(path) ?? [];
+    if (!hiveName) {
         throw new Error("Registry path cannot be empty");
     }
-
-    const hiveName = pathParts[0]; // e.g., "SYSTEM", "SOFTWARE"
-    const remainingPath = pathParts.slice(1).join("/");
 
     const result = await session.executeRead((tx: ManagedTransaction) =>
         tx.run(GET_REGISTRY_ROOT_QUERY, { commit_hash, hiveName }),

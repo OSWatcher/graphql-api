@@ -235,9 +235,12 @@ const LABEL_MAP: Record<string, string> = {
     Struct: "Struct",
     StructField: "StructField",
     Symbol: "Symbol",
+    WinRegValue: "WinRegValue",
 } as const;
 
-export const GET_CHILD_NODE = (label: string) => {
+// Children whose name starts $path. Several can match, because a registry name
+// may contain "/": in "video/mpeg/x", both "video" and "video/mpeg" do.
+export const GET_CHILDREN_ON_PATH = (label: string) => {
     // Validate label against whitelist to prevent Cypher injection
     const safeLabel = LABEL_MAP[label];
     if (!safeLabel) {
@@ -247,8 +250,9 @@ export const GET_CHILD_NODE = (label: string) => {
 
     return `
 MATCH (p:${safeLabel})-[r]->(c)
-WHERE p.hash = $parent_hash AND r.name = $filename
-RETURN c, labels(c) as child_labels
+WHERE p.hash = $parent_hash AND (r.name = $path OR $path STARTS WITH r.name + '/')
+RETURN c.hash AS hash, labels(c)[0] AS label, r.name AS name
+ORDER BY size(r.name) DESC
 `;
 };
 
