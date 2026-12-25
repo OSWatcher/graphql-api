@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, jest } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import express from "express";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -30,10 +30,15 @@ async function listenApi(s3Handler: http.RequestListener): Promise<string> {
 }
 
 describe("GET /blob/:hash", () => {
-    // Not restored: the route may still log after the last test
-    beforeAll(() => {
+    // Resolves when the route logs the interruption, which ends its work.
+    // Jest fails the run if anything is logged after the last test.
+    let interrupted: Promise<void>;
+
+    beforeEach(() => {
         jest.spyOn(console, "log").mockImplementation(() => {});
-        jest.spyOn(console, "warn").mockImplementation(() => {});
+        interrupted = new Promise((resolve) => {
+            jest.spyOn(console, "warn").mockImplementation(() => resolve());
+        });
     });
 
     afterEach(() => {
@@ -41,6 +46,7 @@ describe("GET /blob/:hash", () => {
             server.closeAllConnections();
             server.close();
         }
+        jest.restoreAllMocks();
     });
 
     it("closes the S3 connection when the client cancels", async () => {
@@ -62,6 +68,7 @@ describe("GET /blob/:hash", () => {
         });
 
         await closed;
+        await interrupted;
     }, 3000);
 
     it("closes the client connection when the S3 stream breaks", async () => {
@@ -75,5 +82,6 @@ describe("GET /blob/:hash", () => {
         });
 
         expect(error.message).toBe("aborted");
+        await interrupted;
     }, 3000);
 });
