@@ -178,6 +178,12 @@ export class Catalog {
         return [...edges];
     }
 
+    /** Checks a property given by a client. */
+    hasProp(kind: string, name: string): boolean {
+        const declared = this.owners.get(kind)?.kinds[kind].props ?? {};
+        return Object.hasOwn(declared, name);
+    }
+
     /** What the API shows of the stored properties: the declared ones. */
     props(kind: string, stored: Record<string, unknown>) {
         const declared = this.owners.get(kind)?.kinds[kind].props ?? {};

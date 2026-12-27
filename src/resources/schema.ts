@@ -5,12 +5,19 @@ import { GraphQLJSON } from "graphql-type-json";
 import { Driver, ManagedTransaction } from "neo4j-driver";
 import { read } from "../lib/run-queries.js";
 import {
+    census,
+    censusChanges,
+    CensusInput,
+    censusItems,
+    censusSpec,
+} from "./census.js";
+import {
     childEdges,
     countChildren,
     listChildren,
     listResources,
 } from "./children.js";
-import { commitHashes } from "./commits.js";
+import { ColumnArgs, commitHashes } from "./commits.js";
 import {
     ChangeStatus,
     countDiff,
@@ -250,6 +257,64 @@ export function createResourceSchema(driver: Driver): GraphQLSchema {
                             inGraph((tx) => fetchNodes(tx, catalog, refs)),
                         ),
                     );
+                },
+
+                census: (
+                    _: unknown,
+                    { of, ...columns }: ColumnArgs & { of: CensusInput },
+                ) =>
+                    inGraph((tx, catalog) =>
+                        census(tx, catalog, censusSpec(catalog, of), columns),
+                    ),
+
+                censusItems: (
+                    _: unknown,
+                    args: PageArgs & {
+                        of: CensusInput;
+                        commit: string;
+                        value?: string | null;
+                    },
+                ) => {
+                    const page = new OffsetPage(args.first, args.after);
+                    return inGraph((tx, catalog) =>
+                        censusItems(
+                            tx,
+                            catalog,
+                            censusSpec(catalog, args.of),
+                            args.commit,
+                            args.value ?? null,
+                            page,
+                        ),
+                    );
+                },
+
+                censusChanges: (
+                    _: unknown,
+                    args: PageArgs & {
+                        of: CensusInput;
+                        base: string;
+                        target: string;
+                        only?: {
+                            from?: string | null;
+                            to?: string | null;
+                        } | null;
+                    },
+                ) => {
+                    const page = new OffsetPage(args.first, args.after);
+                    return inGraph(async (tx, catalog) => {
+                        const { transitions, ...changes } = await censusChanges(
+                            tx,
+                            catalog,
+                            censusSpec(catalog, args.of),
+                            [args.base, args.target],
+                            args.only ?? null,
+                            page,
+                        );
+                        return {
+                            ...changes,
+                            transitions: () => read(driver, transitions),
+                        };
+                    });
                 },
 
                 provenance: (_: unknown, args: PageArgs & Ref) => {

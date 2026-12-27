@@ -47,6 +47,7 @@ describe("what a client sends never reaches the text of a query", () => {
     const values: Record<string, string> = {
         $evil: EVIL,
         $name: `/${EVIL.replaceAll("/", "%2F")}`,
+        $under: `/${EVIL.replaceAll("/", "%2F")}::BOX`,
         $item: `/f::BOX/${EVIL.replaceAll("/", "%2F")}`,
     };
 
@@ -97,6 +98,36 @@ describe("what a client sends never reaches the text of a query", () => {
             "matrix kind",
             'matrix(rows: [{selector: "/f", kind: $evil}], commits: ["main"]) {next}',
             true,
+        ],
+        [
+            "census",
+            'census(of: {items: $under, path: [$evil], prop: "size"}, commits: ["main"]) {total}',
+            false,
+        ],
+        [
+            "census entry point",
+            'census(of: {items: "/::BOX|TAG"}, commits: ["main"]) {total}',
+            true,
+        ],
+        [
+            "census property",
+            'census(of: {items: "/::BOX", path: ["b"], prop: $evil}, commits: ["main"]) {total}',
+            true,
+        ],
+        [
+            "census inherited property",
+            'census(of: {items: "/::BOX", path: ["b"], prop: "constructor"}, commits: ["main"]) {total}',
+            true,
+        ],
+        [
+            "census value",
+            'censusItems(of: {items: "/::BOX", path: ["b"], prop: "size"}, commit: "main", value: $evil) {next}',
+            false,
+        ],
+        [
+            "census change",
+            'censusChanges(of: {items: $under}, base: "main", target: "main", only: {from: $evil}) {next}',
+            false,
         ],
         ["commit filter", "commits(where: {hash: $evil}) {hash}", false],
         [

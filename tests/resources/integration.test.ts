@@ -15,6 +15,12 @@ const URI = process.env.TEST_NEO4J_URI;
 const FIXTURE =
     process.env.TEST_FIXTURE ?? "../oswatcher/fixtures/tiny-corpus.cypher";
 
+const AUTH = process.env.TEST_NEO4J_PASSWORD
+    ? neo4j.auth.basic("neo4j", process.env.TEST_NEO4J_PASSWORD)
+    : undefined;
+/** Manifests and data that only the last tests have */
+const MORE = "tests/resources/census.cypher";
+
 const APP = "/etc/app.ini";
 const PORT = `${APP}::HAS_INI/ini/server/port`;
 
@@ -45,15 +51,19 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
         return items;
     };
 
+    const load = async (file: string) => {
+        for (const statement of readFileSync(file, "utf-8").split(";\n")) {
+            if (statement.trim()) await cypher(statement);
+        }
+    };
+
     beforeAll(async () => {
-        driver = neo4j.driver(URI!, undefined, {
+        driver = neo4j.driver(URI!, AUTH, {
             disableLosslessIntegers: true,
         });
         const [{ count }] = await cypher("MATCH (n) RETURN count(n) AS count");
         if (count > 0) throw new Error("The test database is not empty");
-        for (const statement of readFileSync(FIXTURE, "utf-8").split(";\n")) {
-            if (statement.trim()) await cypher(statement);
-        }
+        await load(FIXTURE);
         schema = createResourceSchema(driver);
     }, 60_000);
 
@@ -596,5 +606,333 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
                 '{ diff(base: {commit: "tiny", selector: "/etc/hostname::HAS_INI"}, target: {commit: "tiny", selector: "/"}) { next } }',
             ),
         ).rejects.toThrow("Nothing was extracted");
+    });
+
+    // Last: what the tests above expect is without these resources
+    describe("with resources on the root directories", () => {
+        const PRIVILEGED = "/::HAS_PRIVILEGED_FILE";
+        const TINY = `${PRIVILEGED}/%2Fusr%2Fbin%2Ftiny`;
+        const UPDATES = `range: {startRef: "tiny-1.0"}`;
+        /** Of every file system, in every way to ask for it */
+        const fileSystems = () =>
+            query(
+                `{ ${[
+                    ["all", ""],
+                    ["level", ", maxDepth: 1"],
+                    ["between", ", withIntermediates: true"],
+                ]
+                    .map(
+                        ([name, more]) =>
+                            `${name}: diff(base: {commit: "tiny-1.0", selector: "/"}, target: {commit: "tiny", selector: "/"}${more}) { totalCount items { status kind path before { hash } after { hash } } }`,
+                    )
+                    .join(" ")} }`,
+            );
+
+        beforeAll(async () => {
+            const before = await fileSystems();
+            expect(before.all.totalCount).toBe(11);
+            await load(MORE);
+            schema = createResourceSchema(driver);
+            expect(await fileSystems()).toEqual(before);
+        }, 60_000);
+
+        it("snapshot: only the root has them", async () => {
+            const { root, etc, children, resources } = await query(`{
+                root: node(of: {commit: "tiny", selector: "/"}) { entryPoints }
+                etc: node(of: {commit: "tiny", selector: "/etc"}) { entryPoints }
+                children(of: {commit: "tiny", selector: "${PRIVILEGED}"}) { totalCount items { name node { kind props } } }
+                resources(commit: "tiny", rel: "HAS_PRIVILEGED_FILE") { items { path title display count } }
+            }`);
+            expect(root.entryPoints).toEqual(["HAS_PRIVILEGED_FILE"]);
+            expect(etc.entryPoints).toEqual([]);
+            expect(children.totalCount).toBe(3);
+            expect(children.items[1]).toEqual({
+                name: "/usr/bin/tiny",
+                node: {
+                    kind: "PrivilegedFile",
+                    props: {
+                        mode: "0755",
+                        uid: 0,
+                        gid: 0,
+                        caps: "cap_net_raw=ep",
+                    },
+                },
+            });
+            expect(resources.items).toEqual([
+                {
+                    path: "/",
+                    title: "Privileged files",
+                    display: "table",
+                    count: 3,
+                },
+            ]);
+        });
+
+        it("diff: them, and not the directories next to them", async () => {
+            for (const more of ["", ", maxDepth: 1"]) {
+                const { diff } = await query(
+                    `{ diff(base: {commit: "tiny-1.0", selector: "${PRIVILEGED}"}, target: {commit: "tiny", selector: "${PRIVILEGED}"}${more}) { items { status kind names } } }`,
+                );
+                expect(
+                    diff.items.map(({ status, kind, names }: any) => [
+                        status,
+                        kind,
+                        ...names,
+                    ]),
+                ).toEqual([
+                    ["ADDED", "PrivilegedFile", "/opt/new-app/config.ini"],
+                    ["MODIFIED", "PrivilegedFile", "/usr/bin/tiny"],
+                    ["ADDED", "PrivilegedFile", "/usr/binary"],
+                    ["REMOVED", "PrivilegedFile", "/usr/lib/patch-renamed.ini"],
+                ]);
+            }
+        });
+
+        it("history, matrix, search and provenance", async () => {
+            const { history, matrix, searchNames, provenance } = await query(`{
+                history(selector: "${TINY}", ${UPDATES}) { items { status commit { name } after { props } } }
+                matrix(childrenOf: "${PRIVILEGED}", ${UPDATES}) { containerIn rows { selector presentIn } }
+                searchNames(input: {range: {startRef: "tiny", endRef: "tiny"}, term: "bin/tiny"}) { items { selector } }
+                provenance(kind: "PrivilegedFile", hash: "caps") { items { selector commit { name } } }
+            }`);
+            expect(
+                history.items.map((i: any) => [
+                    i.status,
+                    i.commit.name,
+                    i.after.props.mode,
+                ]),
+            ).toEqual([
+                ["MODIFIED", "KB-0002", "2755"],
+                ["ADDED", "tiny-1.0", "4755"],
+            ]);
+            expect(matrix.containerIn).toBe(4);
+            expect(matrix.rows[0]).toEqual({ selector: TINY, presentIn: 4 });
+            expect(searchNames.items).toEqual([{ selector: TINY }]);
+            expect(provenance.items).toEqual([
+                { selector: TINY, commit: { name: "tiny-2.0" } },
+            ]);
+        });
+
+        describe("census", () => {
+            const census = async (
+                of: string,
+                columns = `commits: ["tiny-1.0", "tiny"]`,
+            ) => {
+                const { census } = await query(
+                    `{ census(of: {${of}}, ${columns}) { commit { name } total without values { value count } } }`,
+                );
+                return census.map((column: any) => [
+                    column.commit.name,
+                    column.total,
+                    column.without,
+                    Object.fromEntries(
+                        column.values.map((v: any) => [v.value, v.count]),
+                    ),
+                ]);
+            };
+            const items = async (
+                of: string,
+                commit: string,
+                value: string | null,
+            ) =>
+                (
+                    await pages(
+                        (after) =>
+                            `censusItems(of: {${of}}, commit: "${commit}", value: ${JSON.stringify(value)}, first: 1${after}) { next items { selector } }`,
+                    )
+                ).map(({ selector }) => selector);
+            const changes = async (of: string, more = "", base = "tiny-1.0") =>
+                (
+                    await pages(
+                        (after) =>
+                            `censusChanges(of: {${of}}, base: "${base}", target: "tiny"${more}, first: 1${after}) { next items { selector from to } }`,
+                    )
+                ).map(({ selector, from, to }) => [selector, from, to]);
+
+            const FLAGS = `items: "/::HAS_TOY_FLAGS"`;
+            const PORTS = `items: "/::HAS_INI", path: ["server", "port"], prop: "value"`;
+
+            it("counts a property of the items, oldest commit first", async () => {
+                // /etc/app.ini, /etc/shared.ini, its copy in /usr, /usr/bin/tiny
+                expect(await census(`${FLAGS}, prop: "pie"`, UPDATES)).toEqual([
+                    ["tiny-1.0", 4, 0, { 0: 2, 1: 2 }],
+                    ["KB-0001", 4, 0, { 0: 1, 1: 3 }],
+                    ["KB-0002", 4, 0, { 0: 2, 1: 2 }],
+                    ["KB-0003", 4, 0, { 0: 2, 1: 2 }],
+                ]);
+                expect(await census(`${FLAGS}, prop: "relro"`)).toEqual([
+                    ["KB-0003", 4, 1, { full: 2, partial: 1 }],
+                    ["tiny-2.0", 4, 1, { full: 2, partial: 1 }],
+                ]);
+            });
+
+            it("counts what is further down, or whether it is there", async () => {
+                expect(await census(PORTS)).toEqual([
+                    ["KB-0003", 7, 6, { 8080: 1 }],
+                    ["tiny-2.0", 4, 2, { 443: 2 }],
+                ]);
+                expect(
+                    await census(`items: "/::HAS_INI", path: ["log"]`),
+                ).toEqual([
+                    ["KB-0003", 7, 7, {}],
+                    ["tiny-2.0", 4, 3, { present: 1 }],
+                ]);
+                expect(await census(`items: "/::HAS_INI"`)).toEqual([
+                    ["KB-0003", 7, 0, { present: 7 }],
+                    ["tiny-2.0", 4, 0, { present: 4 }],
+                ]);
+            });
+
+            it("stays below a directory", async () => {
+                const below = (path: string, more = "") =>
+                    census(
+                        `items: "${path}::HAS_TOY_FLAGS", prop: "pie"${more}`,
+                    );
+                expect(await below("/etc")).toEqual([
+                    ["KB-0003", 2, 0, { 0: 1, 1: 1 }],
+                    ["tiny-2.0", 2, 1, { 1: 1 }],
+                ]);
+                expect(await below("/ETC", ", ignoreCase: true")).toEqual(
+                    await below("/etc"),
+                );
+                // A file, and nothing
+                expect(await below("/etc/shared.ini")).toEqual([
+                    ["KB-0003", 1, 0, { 1: 1 }],
+                    ["tiny-2.0", 1, 0, { 1: 1 }],
+                ]);
+                expect(await below("/nope")).toEqual([
+                    ["KB-0003", 0, 0, {}],
+                    ["tiny-2.0", 0, 0, {}],
+                ]);
+            });
+
+            it("reads what is attached to the root directory", async () => {
+                const modes = (path: string, more = "") =>
+                    census(
+                        `items: "${path}::HAS_PRIVILEGED_FILE", prop: "mode"${more}`,
+                    );
+                expect(await modes("/")).toEqual([
+                    ["KB-0003", 2, 0, { 2755: 1, 4755: 1 }],
+                    ["tiny-2.0", 3, 0, { "0755": 1, 4755: 2 }],
+                ]);
+                // By the path that is the name of the item: /usr/binary is not in /usr/bin
+                expect(await modes("/usr/bin")).toEqual([
+                    ["KB-0003", 1, 0, { 2755: 1 }],
+                    ["tiny-2.0", 1, 0, { "0755": 1 }],
+                ]);
+                expect(await modes("/USR/bin", ", ignoreCase: true")).toEqual(
+                    await modes("/usr/bin"),
+                );
+                expect(
+                    await items(
+                        `items: "/usr/bin::HAS_PRIVILEGED_FILE", prop: "caps"`,
+                        "tiny-1.0",
+                        null,
+                    ),
+                ).toEqual([TINY]);
+                expect(
+                    await changes(
+                        `items: "/::HAS_PRIVILEGED_FILE", prop: "caps"`,
+                    ),
+                ).toEqual([[TINY, null, "cap_net_raw=ep"]]);
+            });
+
+            it("lists the items of a value, page by page", async () => {
+                expect(
+                    await items(`${FLAGS}, prop: "pie"`, "tiny-1.0", "1"),
+                ).toEqual([
+                    "/etc/shared.ini::HAS_TOY_FLAGS/flags",
+                    "/usr/share/defaults/shared.ini::HAS_TOY_FLAGS/flags",
+                ]);
+                expect(
+                    await items(`${FLAGS}, prop: "relro"`, "tiny-1.0", null),
+                ).toEqual([`${APP}::HAS_TOY_FLAGS/flags`]);
+                expect(
+                    await items(`${FLAGS}, prop: "relro"`, "tiny-1.0", "nope"),
+                ).toEqual([]);
+                expect(
+                    await items(PORTS.replace("/::", "/opt::"), "tiny", "443"),
+                ).toEqual(["/opt/new-app/config.ini::HAS_INI/ini"]);
+            });
+
+            it("lists what has another value in the other commit", async () => {
+                const file = `${APP}::HAS_TOY_FLAGS/flags`;
+                expect(await changes(`${FLAGS}, prop: "pie"`)).toEqual([
+                    [file, "0", null],
+                ]);
+                expect(
+                    await changes(
+                        `${FLAGS}, prop: "pie"`,
+                        ', only: {from: "1", to: "0"}',
+                    ),
+                ).toEqual([]);
+                expect(
+                    await changes(
+                        `${FLAGS}, prop: "pie"`,
+                        ', only: {from: "0", to: null}',
+                    ),
+                ).toHaveLength(1);
+                expect(await changes(PORTS)).toEqual([
+                    [`${APP}::HAS_INI/ini`, "8080", "443"],
+                ]);
+                expect(await changes(PORTS.replace("/::", "/usr::"))).toEqual(
+                    [],
+                );
+                expect(await changes(PORTS, "", "tiny")).toEqual([]);
+                // The directory can be a file
+                expect(await changes(PORTS.replace("/::", `${APP}::`))).toEqual(
+                    [[`${APP}::HAS_INI/ini`, "8080", "443"]],
+                );
+
+                const { censusChanges } = await query(
+                    `{ censusChanges(of: {${PORTS}}, base: "tiny-1.0", target: "tiny", only: {}) { items { from } transitions { from to count } } }`,
+                );
+                expect(censusChanges).toEqual({
+                    items: [],
+                    transitions: [{ from: "8080", to: "443", count: 1 }],
+                });
+            });
+
+            it("agrees with resolve", async () => {
+                for (const value of ["8080", null]) {
+                    for (const item of await items(PORTS, "tiny-1.0", value)) {
+                        const { resolve } = await query(
+                            `{ resolve(targets: [{commit: "tiny-1.0", selector: "${item}/server/port"}]) { node { props } } }`,
+                        );
+                        expect(resolve[0].node?.props.value ?? null).toBe(
+                            value,
+                        );
+                    }
+                }
+            });
+
+            it("refuses what no manifest declares", async () => {
+                for (const [of, message] of [
+                    [`items: "/::NOPE"`, "Unknown entry point"],
+                    [`items: "/etc"`, "must be a directory and an entry point"],
+                    [
+                        `items: "${APP}::HAS_INI/ini"`,
+                        "must be a directory and an entry point",
+                    ],
+                    [
+                        `items: "/::HAS_INI", prop: "value"`,
+                        "No manifest declares this property",
+                    ],
+                    [
+                        `items: "/::HAS_TOY_FLAGS", prop: "hash"`,
+                        "No manifest declares this property",
+                    ],
+                    [
+                        `items: "/::HAS_TOY_FLAGS", path: ["x"]`,
+                        "further down than the manifest",
+                    ],
+                ]) {
+                    await expect(census(of)).rejects.toThrow(message);
+                }
+                await expect(
+                    census(FLAGS, `commits: ["nope"]`),
+                ).rejects.toThrow("Unknown commit");
+            });
+        });
     });
 });

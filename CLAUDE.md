@@ -62,6 +62,8 @@ The main server file that orchestrates all components:
 - Work on any resource kind; `schema.ts` has the resolvers, and one file per query has its Cypher
 - Kinds, relationship types and entry points come from the `(:Manifest)` nodes of the graph (`manifest.ts`), read again every minute
 - NEVER name a resource label or relationship type there, and only interpolate into Cypher what the `Catalog` returns: `tests/resources/genericity.test.ts` and `injection.test.ts` check it
+- `diff` and `censusChanges` call `oswatcher.diffTreesRecursive` with its `entry_point` argument: deploy the JAR of `oswatcher-procedures` that has it before this API
+- `census.ts` counts values over whole commits: it reads each directory of the commits once (`countNodes`). Only the items attached to the root directory, filtered by the path in their name, are read path by path (`countPaths`)
 - `time-axis.ts` serves `branches`, `commits` and `fetchCommitHistory`, the only part of the graph no manifest describes
 - A selector (`selector.ts`) is the text form of a path from a commit: `/path/to/file::ENTRY_POINT/name/name`
 

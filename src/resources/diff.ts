@@ -33,7 +33,7 @@ const MAX_DEPTH = 100;
 const diffQuery = ({ sides, nameContains }: Params) => `
 UNWIND $sides AS side
 CALL oswatcher.diffTreesRecursive(
-    side.kind, side.base, side.target, '', side.kinds, side.depth, $withIntermediates, $status)
+    side.kind, side.base, side.target, '', side.kinds, side.depth, $withIntermediates, $status, side.entryPoint)
 YIELD status, type, path, old_props, new_props
 ${
     nameContains
@@ -65,8 +65,6 @@ export function diffParams(
         baseHash: string | null,
         targetHash: string | null,
     ) => {
-        // The procedure follows every edge to these kinds: this is what keeps
-        // the diff of a tree out of the resources attached to its files
         const { kinds, edges } = catalog.below(
             collection
                 ? catalog.entryPoints(kind, collection).map((edge) => edge.to)
@@ -76,6 +74,7 @@ export function diffParams(
         return {
             kind,
             kinds,
+            entryPoint: collection ?? "",
             base: baseHash,
             target: targetHash,
             depth: neo4j.int(isLeaf ? 0 : (maxDepth ?? -1)),

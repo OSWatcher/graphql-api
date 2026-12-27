@@ -1,10 +1,5 @@
 import neo4j, { ManagedTransaction } from "neo4j-driver";
-import {
-    CommitInfo,
-    CommitRange,
-    commitsInRange,
-    commitsOf,
-} from "./commits.js";
+import { ColumnArgs, columnsOf, CommitInfo } from "./commits.js";
 import { badInput } from "./errors.js";
 import { Catalog, Edge } from "./manifest.js";
 import { NodeVersion, Ref, relTypes, Resolved, resolveAll } from "./nodes.js";
@@ -18,12 +13,10 @@ const MAX_RESOLVED_CELLS = 50_000;
 
 export type RowSet = "STABLE" | "COMMON" | "UNIQUE";
 
-export type MatrixArgs = {
+export type MatrixArgs = ColumnArgs & {
     rows?: { selector: string; kind?: string | null }[] | null;
     childrenOf?: string | null;
     nameContains?: string | null;
-    commits?: string[] | null;
-    range?: CommitRange | null;
     ignoreCase: boolean;
     set?: RowSet | null;
 };
@@ -231,17 +224,10 @@ async function buildMatrix(
 }> {
     const { rows, childrenOf, ignoreCase } = args;
     if (!rows === !childrenOf) throw badInput("Give either rows or childrenOf");
-    if (!args.commits === !args.range) {
-        throw badInput("Give either commits or a range");
-    }
     if (args.nameContains && !childrenOf) {
         throw badInput("nameContains only filters childrenOf");
     }
-    const listed = args.commits
-        ? await commitsOf(tx, args.commits)
-        : (await commitsInRange(tx, args.range!)).reverse();
-    // Two refs can be the same commit
-    const commits = [...new Map(listed.map((c) => [c.hash, c])).values()];
+    const commits = await columnsOf(tx, args);
 
     if (rows) {
         if (rows.length * commits.length > MAX_RESOLVED_CELLS) throw tooLarge();

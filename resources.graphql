@@ -108,6 +108,44 @@ type Query {
         after: String
     ): Matrix!
 
+    """
+    How many items have each value of a property, in each commit: a histogram per column.
+    An item is what an entry point attaches at one path: a file that is at two paths counts twice.
+    The columns are the given commits, in this order, or a range with the oldest first. At most 100
+    """
+    census(
+        of: CensusInput!
+        "Commit hashes or branch names"
+        commits: [String!]
+        range: CommitRange
+    ): [CommitCensus!]!
+
+    "The items behind one number of a census, by path"
+    censusItems(
+        of: CensusInput!
+        "Commit hash or branch name"
+        commit: String!
+        "Null for the items that do not have one"
+        value: String
+        first: Int! = 100
+        after: String
+    ): CensusItemPage!
+
+    """
+    The items that are in both commits, at the same path, with another value in each. An item that
+    gets a value, or loses it, is one of them
+    """
+    censusChanges(
+        of: CensusInput!
+        "Commit hash or branch name"
+        base: String!
+        target: String!
+        "Only the ones that went from this value to that one"
+        only: CensusTransitionInput
+        first: Int! = 100
+        after: String
+    ): CensusChangePage!
+
     "Every commit that contains a node, and where"
     provenance(
         kind: String!
@@ -205,6 +243,28 @@ input MatrixRowInput {
     selector: String!
     "Which node to take, when a name leads to nodes of several kinds"
     kind: String
+}
+
+"What a census counts"
+input CensusInput {
+    """
+    A directory and an entry point: `/usr/bin::REL` is everything `REL` attaches to the files there
+    and further down. When it attaches to directories, an item whose name is an absolute path
+    counts as being at that path
+    """
+    items: String!
+    "The names that lead from an item to the node that has the value. The item itself by default"
+    path: [String!]! = []
+    "A property of that node. Without it, the value is `present` when the node is there"
+    prop: String
+    "The names of `items` and of `path` match others that differ by case"
+    ignoreCase: Boolean! = false
+}
+
+"Null for an item without a value"
+input CensusTransitionInput {
+    from: String
+    to: String
 }
 
 input BranchWhere {
@@ -406,6 +466,49 @@ type MatrixCell {
     kind: String
     hash: String
     props: JSON
+}
+
+type CommitCensus {
+    commit: CommitInfo!
+    "All the items, with a value or not. Zero may also mean that no file was analyzed"
+    total: Int!
+    without: Int!
+    "The most frequent first"
+    values: [ValueCount!]!
+}
+
+type ValueCount {
+    "As text, whatever the type of the property is"
+    value: String!
+    count: Int!
+}
+
+type CensusItemPage {
+    items: [CensusItem!]!
+    next: String
+}
+
+type CensusItem {
+    selector: String!
+}
+
+type CensusChangePage {
+    items: [CensusChange!]!
+    next: String
+    "How many items went from one value to another, `only` or not. The most frequent first"
+    transitions: [CensusTransition!]!
+}
+
+type CensusChange {
+    selector: String!
+    from: String
+    to: String
+}
+
+type CensusTransition {
+    from: String
+    to: String
+    count: Int!
 }
 
 type Occurrence {

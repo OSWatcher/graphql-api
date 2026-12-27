@@ -165,3 +165,23 @@ export async function commitsInRange(
     const commits = records.map((r) => toCommit(r.get("commit").properties));
     return direction === "FORWARD" ? commits.reverse() : commits;
 }
+
+export type ColumnArgs = {
+    commits?: string[] | null;
+    range?: CommitRange | null;
+};
+
+/** The commits of a view over many: the given ones, or a range with the oldest first. */
+export async function columnsOf(
+    tx: ManagedTransaction,
+    { commits, range }: ColumnArgs,
+): Promise<CommitInfo[]> {
+    if (!commits === !range) {
+        throw badInput("Give either commits or a range");
+    }
+    const listed = commits
+        ? await commitsOf(tx, commits)
+        : (await commitsInRange(tx, range!)).reverse();
+    // Two refs can be the same commit
+    return [...new Map(listed.map((c) => [c.hash, c])).values()];
+}
