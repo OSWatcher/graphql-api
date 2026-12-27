@@ -1,0 +1,251 @@
+import neo4j, { ManagedTransaction } from "neo4j-driver";
+import { badInput } from "./errors.js";
+import { Catalog } from "./manifest.js";
+import { Located, matchChildren, NodeVersion, Ref } from "./nodes.js";
+import { OffsetPage } from "./page.js";
+
+export type ChangeStatus = "ADDED" | "MODIFIED" | "REMOVED" | "UNCHANGED";
+
+const FROM_PROCEDURE: Record<string, ChangeStatus> = {
+    NEW: "ADDED",
+    MOD: "MODIFIED",
+    DEL: "REMOVED",
+    UNCHANGED: "UNCHANGED",
+};
+
+export type DiffArgs = {
+    maxDepth?: number | null;
+    withIntermediates: boolean;
+    status?: ChangeStatus[] | null;
+};
+
+export type DiffRow = {
+    status: ChangeStatus;
+    kind: string;
+    path: string;
+    before: NodeVersion | null;
+    after: NodeVersion | null;
+};
+
+const MAX_DEPTH = 100;
+
+const DIFF = `
+UNWIND $sides AS side
+CALL oswatcher.diffTreesRecursive(
+    side.kind, side.base, side.target, '', side.kinds, side.depth, $withIntermediates, $status)
+YIELD status, type, path, old_props, new_props`;
+
+/** Parameters of DIFF. Exported for the tests. */
+export function diffParams(
+    catalog: Catalog,
+    base: Located | null,
+    target: Located | null,
+    { maxDepth, withIntermediates, status }: DiffArgs,
+) {
+    if (maxDepth != null && (maxDepth < 0 || maxDepth > MAX_DEPTH)) {
+        throw badInput(`maxDepth must be between 0 and ${MAX_DEPTH}`);
+    }
+    if (base && target && base.collection !== target.collection) {
+        throw badInput("The two selectors must end with the same entry point");
+    }
+
+    const side = (
+        kind: string,
+        collection: string | null,
+        baseHash: string | null,
+        targetHash: string | null,
+    ) => {
+        // The procedure follows every edge to these kinds: this is what keeps
+        // the diff of a tree out of the resources attached to its files
+        const { kinds, edges } = catalog.below(
+            collection
+                ? catalog.entryPoints(kind, collection).map((edge) => edge.to)
+                : [kind],
+        );
+        const isLeaf = !collection && edges.length === 0;
+        return {
+            kind,
+            kinds,
+            base: baseHash,
+            target: targetHash,
+            depth: neo4j.int(isLeaf ? 0 : (maxDepth ?? -1)),
+        };
+    };
+
+    const either = base ?? target;
+    return {
+        sides: !either
+            ? []
+            : base && target && base.kind !== target.kind
+              ? // The procedure compares one kind: report each side alone
+                [
+                    side(base.kind, base.collection, base.hash, null),
+                    side(target.kind, target.collection, null, target.hash),
+                ]
+              : [
+                    side(
+                        either.kind,
+                        either.collection,
+                        base?.hash ?? null,
+                        target?.hash ?? null,
+                    ),
+                ],
+        withIntermediates,
+        status: Object.keys(FROM_PROCEDURE).filter((name) =>
+            status?.includes(FROM_PROCEDURE[name]),
+        ),
+    };
+}
+
+type Params = ReturnType<typeof diffParams>;
+
+/** The procedure computes one row at a time: it stops at the end of the page. */
+export async function diffPage(
+    tx: ManagedTransaction,
+    catalog: Catalog,
+    params: Params,
+    page: OffsetPage,
+): Promise<{ items: DiffRow[]; next: string | null }> {
+    const { records } = await tx.run(
+        `${DIFF}
+RETURN status, type AS kind, path, old_props, new_props
+SKIP $skip LIMIT $limit`,
+        { ...params, ...page.params },
+    );
+    return page.of(
+        records.map((record) => {
+            const row = record.toObject();
+            const version = (props: Record<string, unknown> | null) =>
+                props && {
+                    kind: row.kind,
+                    hash: props.hash as string,
+                    props: catalog.props(row.kind, props),
+                };
+            return {
+                status: FROM_PROCEDURE[row.status],
+                kind: row.kind,
+                path: row.path.slice(1),
+                before: version(row.old_props),
+                after: version(row.new_props),
+            };
+        }),
+    );
+}
+
+export async function countDiff(
+    tx: ManagedTransaction,
+    params: Params,
+): Promise<number> {
+    const { records } = await tx.run(
+        `${DIFF}
+RETURN count(*) AS count`,
+        params,
+    );
+    return records[0].get("count");
+}
+
+/** How the procedure joins names: no second `/` after a name that ends with one. */
+const prefix = (name: string) =>
+    name === "" || name.endsWith("/") ? name : `${name}/`;
+
+/** Is this row the compared node itself, not a child with an empty name? */
+const isRoot = ({ path, kind, before, after }: DiffRow, root: Located) =>
+    path === "" &&
+    !root.collection &&
+    kind === root.kind &&
+    (after ?? before)!.hash === root.hash;
+
+/**
+ * The names that make the path of each row, which `/` alone cannot tell: they
+ * may contain it. Follows every way to read the path, down to the known node.
+ */
+export async function diffNames(
+    tx: ManagedTransaction,
+    catalog: Catalog,
+    base: Located | null,
+    target: Located | null,
+    rows: DiffRow[],
+): Promise<string[][]> {
+    const names: string[][] = rows.map(() => []);
+    type Trail = Ref & { row: number; rest: string; names: string[] };
+    let trails: Trail[] = rows.flatMap(({ path, after }, row) => {
+        const root = after ? target : base;
+        return !root || isRoot(rows[row], root)
+            ? []
+            : [
+                  {
+                      kind: root.kind,
+                      hash: root.hash,
+                      row,
+                      rest: path,
+                      names: [],
+                  },
+              ];
+    });
+
+    for (let depth = 0; trails.length > 0; depth++) {
+        const matches = new Map<
+            string,
+            Awaited<ReturnType<typeof matchChildren>>
+        >();
+        for (const kind of new Set(trails.map((trail) => trail.kind))) {
+            const parents = new Map<string, Set<string>>();
+            for (const { hash, rest } of trails.filter(
+                (trail) => trail.kind === kind,
+            )) {
+                parents.set(hash, (parents.get(hash) ?? new Set()).add(rest));
+            }
+            const collection = (base ?? target)?.collection;
+            const edges =
+                depth === 0 && collection
+                    ? catalog.entryPoints(kind, collection)
+                    : catalog.inner(kind);
+            for (const match of await matchChildren(
+                tx,
+                kind,
+                edges,
+                parents,
+                `any(path IN parent.wanted WHERE path = r.name OR path STARTS WITH
+    CASE WHEN r.name = '' OR r.name ENDS WITH '/' THEN r.name ELSE r.name + '/' END)`,
+            )) {
+                const key = `${kind} ${match.parent}`;
+                const siblings = matches.get(key);
+                if (siblings) siblings.push(match);
+                else matches.set(key, [match]);
+            }
+        }
+
+        const next = new Map<string, Trail>();
+        for (const trail of trails) {
+            const { row, rest } = trail;
+            const { kind, before, after } = rows[row];
+            for (const child of matches.get(`${trail.kind} ${trail.hash}`) ??
+                []) {
+                const path = [...trail.names, child.name];
+                if (
+                    child.name === rest &&
+                    child.kind === kind &&
+                    child.hash === (after ?? before)!.hash
+                ) {
+                    names[row] = path;
+                } else if (rest.startsWith(prefix(child.name))) {
+                    const left = rest.slice(prefix(child.name).length);
+                    next.set(
+                        `${row} ${left.length} ${child.kind} ${child.hash}`,
+                        {
+                            kind: child.kind,
+                            hash: child.hash,
+                            row,
+                            rest: left,
+                            names: path,
+                        },
+                    );
+                }
+            }
+        }
+        trails = [...next.values()].filter(
+            ({ row }) => names[row].length === 0,
+        );
+    }
+    return names;
+}

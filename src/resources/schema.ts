@@ -1,0 +1,289 @@
+import { makeExecutableSchema } from "@graphql-tools/schema";
+import { readFileSync } from "fs";
+import { GraphQLSchema } from "graphql";
+import { GraphQLJSON } from "graphql-type-json";
+import { Driver, ManagedTransaction } from "neo4j-driver";
+import { read } from "../lib/run-queries.js";
+import {
+    childEdges,
+    countChildren,
+    listChildren,
+    listResources,
+} from "./children.js";
+import { commitHashes } from "./commits.js";
+import {
+    ChangeStatus,
+    countDiff,
+    DiffArgs,
+    diffNames,
+    diffPage,
+    diffParams,
+} from "./diff.js";
+import { badInput } from "./errors.js";
+import { historyPage } from "./history.js";
+import { Catalog, catalogLoader } from "./manifest.js";
+import { fetchNodes, locate, NodeRefInput, Ref, resolveAll } from "./nodes.js";
+import { OffsetPage, pageSize } from "./page.js";
+import { provenancePage } from "./provenance.js";
+import { NameMatch, searchNames, SearchNamesInput } from "./search.js";
+import { parseSelector } from "./selector.js";
+
+const MAX_TARGETS = 5000;
+const SEARCH_TIMEOUT_MS = 10 * 60 * 1000;
+/** Searching a whole history legitimately takes long: see resolvers.ts */
+const SEARCH_STREAM_TIMEOUT_MS = 60 * 60 * 1000;
+
+type PageArgs = { first: number; after?: string | null };
+
+/** The generic queries: see resources.graphql. No resource kind is named here. */
+export function createResourceSchema(driver: Driver): GraphQLSchema {
+    const loadCatalog = catalogLoader(driver);
+    // Read them now, not at the first query, which tries again if this fails
+    loadCatalog().catch((error) =>
+        console.error("Cannot read the manifests:", error),
+    );
+    const inGraph = async <T>(
+        work: (tx: ManagedTransaction, catalog: Catalog) => Promise<T>,
+    ) => {
+        const catalog = await loadCatalog();
+        return read(driver, (tx) => work(tx, catalog));
+    };
+
+    return makeExecutableSchema({
+        typeDefs: readFileSync("./resources.graphql", "utf-8"),
+        resolvers: {
+            JSON: GraphQLJSON,
+            Manifest: {
+                kinds: ({ kinds }: Catalog["manifests"][number]) =>
+                    Object.entries(kinds).map(([name, { props }]) => ({
+                        name,
+                        props: Object.entries(props).map(([prop, spec]) => ({
+                            name: prop,
+                            ...spec,
+                        })),
+                    })),
+            },
+            Query: {
+                manifests: async () => (await loadCatalog()).manifests,
+
+                node: (_: unknown, { of }: { of: NodeRefInput }) =>
+                    inGraph(async (tx, catalog) => {
+                        const { node } = await locate(tx, catalog, of);
+                        return (await fetchNodes(tx, catalog, [node]))[0];
+                    }),
+
+                resolve: (
+                    _: unknown,
+                    args: {
+                        targets: {
+                            commit: string;
+                            selector: string;
+                            kind?: string | null;
+                        }[];
+                        ignoreCase: boolean;
+                    },
+                ) => {
+                    if (args.targets.length > MAX_TARGETS) {
+                        throw badInput(`At most ${MAX_TARGETS} targets`);
+                    }
+                    const selectors = args.targets.map(({ selector }) =>
+                        parseSelector(selector),
+                    );
+                    return inGraph(async (tx, catalog) => {
+                        const commits = await commitHashes(
+                            tx,
+                            args.targets.map(({ commit }) => commit),
+                        );
+                        const resolved = await resolveAll(
+                            tx,
+                            catalog,
+                            args.targets.map(({ kind }, i) => ({
+                                commit: commits[i],
+                                selector: selectors[i],
+                                kind,
+                            })),
+                            args.ignoreCase,
+                        );
+                        const nodes = await fetchNodes(
+                            tx,
+                            catalog,
+                            resolved.map((r) => r.nodes[0]),
+                        );
+                        return resolved.map(({ state }, i) => ({
+                            state,
+                            node: nodes[i],
+                        }));
+                    });
+                },
+
+                children: (
+                    _: unknown,
+                    args: PageArgs & {
+                        of: NodeRefInput;
+                        rel?: string | null;
+                        nameContains?: string | null;
+                    },
+                ) =>
+                    inGraph(async (tx, catalog) => {
+                        const { node } = await locate(tx, catalog, args.of);
+                        if (!node) return null;
+                        const edges = childEdges(catalog, node, args.rel);
+                        return {
+                            ...(await listChildren(
+                                tx,
+                                catalog,
+                                node,
+                                edges,
+                                args,
+                            )),
+                            totalCount: () =>
+                                read(driver, (tx) =>
+                                    countChildren(
+                                        tx,
+                                        node,
+                                        edges,
+                                        args.nameContains,
+                                    ),
+                                ),
+                        };
+                    }),
+
+                resources: (
+                    _: unknown,
+                    args: PageArgs & { commit: string; rel?: string | null },
+                ) => {
+                    const page = new OffsetPage(args.first, args.after);
+                    return inGraph(async (tx, catalog) => {
+                        const [commit] = await commitHashes(tx, [args.commit]);
+                        return listResources(
+                            tx,
+                            catalog,
+                            commit,
+                            args.rel,
+                            page,
+                        );
+                    });
+                },
+
+                diff: (
+                    _: unknown,
+                    args: PageArgs &
+                        DiffArgs & { base: NodeRefInput; target: NodeRefInput },
+                ) => {
+                    const page = new OffsetPage(args.first, args.after);
+                    return inGraph(async (tx, catalog) => {
+                        const side = async (ref: NodeRefInput) => {
+                            const { state, node } = await locate(
+                                tx,
+                                catalog,
+                                ref,
+                            );
+                            if (!node && ref.hash) {
+                                throw badInput("No node has this hash");
+                            }
+                            if (state === "NOT_EXTRACTED") {
+                                throw badInput(
+                                    "Nothing was extracted from one of the files",
+                                );
+                            }
+                            return node;
+                        };
+                        const base = await side(args.base);
+                        const target = await side(args.target);
+                        const params = diffParams(catalog, base, target, args);
+                        const { items, next } = await diffPage(
+                            tx,
+                            catalog,
+                            params,
+                            page,
+                        );
+                        // Only when a client asks for them
+                        let names: Promise<string[][]> | undefined;
+                        return {
+                            items: items.map((item, i) => ({
+                                ...item,
+                                names: async () => {
+                                    names ??= read(driver, (tx) =>
+                                        diffNames(
+                                            tx,
+                                            catalog,
+                                            base,
+                                            target,
+                                            items,
+                                        ),
+                                    );
+                                    return (await names)[i];
+                                },
+                            })),
+                            next,
+                            totalCount: () =>
+                                read(driver, (tx) => countDiff(tx, params)),
+                        };
+                    });
+                },
+
+                history: (
+                    _: unknown,
+                    args: PageArgs &
+                        Parameters<typeof historyPage>[2] & {
+                            status?: ChangeStatus[] | null;
+                        },
+                ) => {
+                    const page = new OffsetPage(args.first, args.after);
+                    return inGraph((tx, catalog) =>
+                        historyPage(tx, catalog, args, page),
+                    );
+                },
+
+                provenance: (_: unknown, args: PageArgs & Ref) => {
+                    const page = new OffsetPage(args.first, args.after);
+                    return inGraph((tx, catalog) =>
+                        provenancePage(tx, catalog, args, page),
+                    );
+                },
+
+                searchNames: async (
+                    _: unknown,
+                    args: { input: SearchNamesInput; first: number },
+                    context: any,
+                ) => {
+                    const size = pageSize(args.first);
+                    const matches = searchNames(
+                        driver,
+                        await loadCatalog(),
+                        args.input,
+                        SEARCH_TIMEOUT_MS,
+                    );
+                    // Client gone: stop. Over WebSocket there is no `req`.
+                    context?.req?.res?.once("close", () => matches.return?.());
+
+                    const items: NameMatch[] = [];
+                    for await (const match of matches) {
+                        // Leaving the loop cancels the search
+                        if (items.length === size) {
+                            return { items, truncated: true };
+                        }
+                        items.push(match);
+                    }
+                    return { items, truncated: false };
+                },
+            },
+            Subscription: {
+                searchNamesStream: {
+                    // Returns the search itself: see searchStream
+                    subscribe: async (
+                        _: unknown,
+                        { input }: { input: SearchNamesInput },
+                    ) =>
+                        searchNames(
+                            driver,
+                            await loadCatalog(),
+                            input,
+                            SEARCH_STREAM_TIMEOUT_MS,
+                        ),
+                    resolve: (match: NameMatch) => match,
+                },
+            },
+        },
+    });
+}

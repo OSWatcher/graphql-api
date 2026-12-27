@@ -1,0 +1,310 @@
+"""
+Generic read side: every query works on any resource kind described by a manifest.
+
+A selector names a node from a commit: the names of a filesystem path, then optionally `::`, an
+entry point relationship and the names below it, separated by `/`.
+
+    /etc/app.conf::REL/item/item below
+
+In a name, `/`, `:` and `%` are written `%2F`, `%3A` and `%25` (any percent-encoding is accepted).
+Without a name after the relationship, it selects everything attached through it:
+
+    /etc/app.conf::REL
+"""
+type Query {
+    "What the graph can contain, to pick a renderer: a table or a tree per entry point, a format per property"
+    manifests: [Manifest!]!
+
+    "One node, null when it does not exist"
+    node(of: NodeRef!): ResourceNode
+
+    "Many selectors at many commits at once. The answers are in the order of the targets"
+    resolve(
+        targets: [ResolveTarget!]!
+        ignoreCase: Boolean! = false
+    ): [Resolution!]!
+
+    """
+    The named children of a node, in the order of the edges of its manifest (containers usually
+    come first), then by name. Null when the node does not exist.
+    What is attached to a node by an entry point is only listed when `rel`, or the selector, asks for it.
+    """
+    children(
+        of: NodeRef!
+        rel: String
+        "Case-insensitive"
+        nameContains: String
+        first: Int! = 100
+        after: String
+    ): ChildPage
+
+    "Where the resources of a commit are: one item per node of its filesystem and entry point"
+    resources(
+        commit: String!
+        rel: String
+        first: Int! = 100
+        after: String
+    ): ResourcePage!
+
+    """
+    What changed from one node to another. A selector that leads to nothing counts as an empty side.
+    A node without children is compared itself; for the others, only what is below them is reported.
+    The resources attached to a file are only compared when both selectors ask for them.
+    """
+    diff(
+        base: NodeRef!
+        target: NodeRef!
+        "1 for the direct children only. Unlimited by default"
+        maxDepth: Int
+        "Also report the containers whose content is reported"
+        withIntermediates: Boolean! = false
+        "All but UNCHANGED by default"
+        status: [ChangeStatus!]
+        first: Int! = 100
+        after: String
+    ): DiffPage!
+
+    """
+    The commits where what a selector leads to changed, newest first. Commits where the file is there
+    but was never analyzed are left out: they tell nothing.
+    """
+    history(
+        selector: String!
+        "Which node to follow, when a name leads to nodes of several kinds"
+        kind: String
+        range: CommitRange!
+        ignoreCase: Boolean! = false
+        status: [ChangeStatus!]
+        first: Int! = 100
+        after: String
+    ): HistoryPage!
+
+    "Every commit that contains a node, and where"
+    provenance(
+        kind: String!
+        hash: String!
+        first: Int! = 100
+        after: String
+    ): ProvenancePage!
+
+    "Search the names of the nodes in a range of commits. See `searchNamesStream` for more results than a page"
+    searchNames(input: SearchNamesInput!, first: Int! = 100): NameMatchPage!
+}
+
+type Subscription {
+    "Results are sent as they are found, without a limit"
+    searchNamesStream(input: SearchNamesInput!): NameMatch!
+}
+
+scalar JSON
+
+enum ChangeStatus {
+    ADDED
+    MODIFIED
+    REMOVED
+    UNCHANGED
+}
+
+enum ResolutionState {
+    FOUND
+    ABSENT
+    "The file is there, but nothing was extracted from it: whether it has the item is unknown"
+    NOT_EXTRACTED
+}
+
+enum CommitHistoryDirection {
+    FORWARD
+    BACKWARD
+}
+
+input CommitRange {
+    # Starting point: commit hash (40 hex chars) OR branch name
+    startRef: String!
+    # Direction of traversal (defaults to BACKWARD for safety and git convention)
+    direction: CommitHistoryDirection = BACKWARD
+    # Whether to include update/patch branches
+    include_updates: Boolean = false
+    # Filter to specific branch name (recommended for FORWARD)
+    branch: String = null
+    # Optional end point for range queries
+    endRef: String = null
+}
+
+"Either `kind` and `hash`, or `commit` and `selector`"
+input NodeRef {
+    "With a selector: which node to take, when a name leads to nodes of several kinds"
+    kind: String
+    hash: String
+    "Commit hash or branch name"
+    commit: String
+    selector: String
+    "When no name is an exact match, take the ones that differ by case"
+    ignoreCase: Boolean = false
+}
+
+input ResolveTarget {
+    "Commit hash or branch name"
+    commit: String!
+    selector: String!
+    "Which node to take, when a name leads to nodes of several kinds"
+    kind: String
+}
+
+input SearchNamesInput {
+    term: String!
+    range: CommitRange!
+    "All kinds by default"
+    kinds: [String!]
+    caseSensitive: Boolean! = false
+}
+
+type Manifest {
+    name: String!
+    version: Int!
+    kinds: [ManifestKind!]!
+    edges: [ManifestEdge!]!
+}
+
+type ManifestKind {
+    name: String!
+    props: [ManifestProp!]!
+}
+
+type ManifestProp {
+    name: String!
+    "string or int"
+    type: String!
+    "hex or json: a display hint, the value is sent as stored"
+    format: String
+}
+
+type ManifestEdge {
+    from: String!
+    rel: String!
+    to: String!
+    "True when it attaches the resource to a node of another manifest"
+    entryPoint: Boolean!
+    "Entry points only: tree, table, or the name of a custom renderer"
+    display: String
+    "Entry points only"
+    title: String
+}
+
+type CommitInfo {
+    hash: String!
+    name: String!
+    description: String
+    date: String!
+}
+
+type ResourceNode {
+    kind: String!
+    hash: String!
+    "The properties the manifest declares"
+    props: JSON!
+    "Whether `children` lists something without a `rel`"
+    hasChildren: Boolean!
+    "The entry point relationships with something attached to this node: a `rel` of `children`"
+    entryPoints: [String!]!
+}
+
+"A node as a list of changes shows it"
+type NodeVersion {
+    kind: String!
+    hash: String!
+    props: JSON!
+}
+
+type Resolution {
+    state: ResolutionState!
+    node: ResourceNode
+}
+
+type Child {
+    name: String!
+    rel: String!
+    node: ResourceNode!
+}
+
+"In every page, `next` is the `after` of the next one, null on the last page"
+type ChildPage {
+    items: [Child!]!
+    next: String
+    totalCount: Int!
+}
+
+type Resource {
+    "Selector of the node it is attached to"
+    path: String!
+    kind: String!
+    hash: String!
+    rel: String!
+    title: String!
+    display: String!
+    "How many items are attached there"
+    count: Int!
+    "The attached item, when there is only one"
+    root: Child
+}
+
+type ResourcePage {
+    items: [Resource!]!
+    next: String
+}
+
+type DiffEntry {
+    status: ChangeStatus!
+    kind: String!
+    "Names from the compared nodes, joined by `/`. Empty for the compared nodes themselves"
+    path: String!
+    "The same names, one by one: `path` is ambiguous when a name contains `/`"
+    names: [String!]!
+    before: NodeVersion
+    after: NodeVersion
+}
+
+type DiffPage {
+    items: [DiffEntry!]!
+    next: String
+    "Computes the whole diff: only ask for it when needed"
+    totalCount: Int!
+}
+
+type HistoryEntry {
+    "ADDED, MODIFIED or REMOVED"
+    status: ChangeStatus!
+    commit: CommitInfo!
+    "The commit compared with, null when nothing is known before this one"
+    previousCommit: CommitInfo
+    before: NodeVersion
+    after: NodeVersion
+}
+
+type HistoryPage {
+    items: [HistoryEntry!]!
+    next: String
+}
+
+type Occurrence {
+    commit: CommitInfo!
+    selector: String!
+}
+
+type ProvenancePage {
+    items: [Occurrence!]!
+    next: String
+}
+
+type NameMatch {
+    commit: CommitInfo!
+    selector: String!
+    name: String!
+    kind: String!
+    hash: String!
+}
+
+type NameMatchPage {
+    items: [NameMatch!]!
+    "True when there are more results than `first`"
+    truncated: Boolean!
+}

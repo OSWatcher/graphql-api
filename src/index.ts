@@ -2,6 +2,7 @@ import { Neo4jGraphQL } from "@neo4j/graphql";
 import pkg from "@neo4j/graphql-ogm";
 const { OGM } = pkg;
 import { ApolloServer } from "@apollo/server";
+import { mergeSchemas } from "@graphql-tools/schema";
 import { ApolloServerPluginDrainHttpServer } from "@apollo/server/plugin/drainHttpServer";
 import { readFileSync } from "fs";
 import neo4j from "neo4j-driver";
@@ -9,6 +10,7 @@ import * as dotenv from "dotenv";
 import { cleanEnv, str, url, bool, num } from "envalid";
 import { createConstraintsIfNotExists } from "./constraints.js";
 import { resolvers } from "./resolvers.js";
+import { createResourceSchema } from "./resources/schema.js";
 import { createRestRouter } from "./rest-routes.js";
 import { createRateLimit, getClientIp, TRUSTED_PROXIES } from "./rate-limit.js";
 // Sensitive registry value redaction (ProductId, DigitalProductId, etc.) is
@@ -112,8 +114,13 @@ async function main() {
             resolvers: instanciatedResolvers,
         });
 
-        // Get Neo4j GraphQL schema (supports both queries and subscriptions)
-        const schema = await neoSchema.getSchema();
+        // The typed queries, and the generic ones (both with subscriptions)
+        const schema = mergeSchemas({
+            schemas: [
+                await neoSchema.getSchema(),
+                createResourceSchema(driver),
+            ],
+        });
 
         // Create Express app and HTTP server
         const app = express();
