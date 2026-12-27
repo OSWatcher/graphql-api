@@ -76,6 +76,11 @@ describe("what a client sends never reaches the text of a query", () => {
             'children(of: {commit: "main", selector: "/"}, nameContains: $evil) {next}',
             false,
         ],
+        [
+            "diff nameContains",
+            'diff(base: {commit: "main", selector: "/"}, target: {commit: "main", selector: "/"}, nameContains: $evil) {next}',
+            false,
+        ],
         ["resource rel", 'resources(commit: "main", rel: $evil) {next}', true],
         ["provenance", "provenance(kind: $evil, hash: $evil) {next}", true],
         [

@@ -259,6 +259,26 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
             ).toEqual(["ADDED ini/log/level", "ADDED ini/log/path"]);
         });
 
+        it("filters on the names, before the pages", async () => {
+            const collection = `${APP}::HAS_INI`;
+            // Not on the path: every row is below "server" or "log"
+            expect(
+                rows(await diff(collection, collection, ', nameContains: "L"')),
+            ).toEqual(["ADDED ini/log/level"]);
+            expect(
+                rows(
+                    await diff("/", "/", ', nameContains: "APP", maxDepth: 1'),
+                ),
+            ).toEqual([]);
+            expect(rows(await diff("/", "/", ', nameContains: "APP"'))).toEqual(
+                ["MODIFIED etc/app.ini"],
+            );
+            const { filtered } = await query(
+                `{ filtered: diff(base: {commit: "tiny-1.0", selector: "/"}, target: {commit: "tiny", selector: "/"}, nameContains: ".INI", first: 1) { totalCount next } }`,
+            );
+            expect(filtered).toEqual({ totalCount: 6, next: "1" });
+        });
+
         it("of a leaf compares it", async () => {
             expect(rows(await diff(PORT, PORT))).toEqual(["MODIFIED "]);
             expect(rows(await diff(APP, APP))).toEqual(["MODIFIED "]);

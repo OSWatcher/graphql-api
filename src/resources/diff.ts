@@ -17,6 +17,7 @@ export type DiffArgs = {
     maxDepth?: number | null;
     withIntermediates: boolean;
     status?: ChangeStatus[] | null;
+    nameContains?: string | null;
 };
 
 export type DiffRow = {
@@ -29,18 +30,27 @@ export type DiffRow = {
 
 const MAX_DEPTH = 100;
 
-const DIFF = `
+const diffQuery = ({ sides, nameContains }: Params) => `
 UNWIND $sides AS side
 CALL oswatcher.diffTreesRecursive(
     side.kind, side.base, side.target, '', side.kinds, side.depth, $withIntermediates, $status)
-YIELD status, type, path, old_props, new_props`;
+YIELD status, type, path, old_props, new_props
+${
+    nameContains
+        ? `WHERE toLower(${
+              sides.every(({ flat }) => flat)
+                  ? "substring(path, 1)"
+                  : "last(split(path, '/'))"
+          }) CONTAINS toLower($nameContains)`
+        : ""
+}`;
 
 /** Parameters of DIFF. Exported for the tests. */
 export function diffParams(
     catalog: Catalog,
     base: Located | null,
     target: Located | null,
-    { maxDepth, withIntermediates, status }: DiffArgs,
+    { maxDepth, withIntermediates, status, nameContains }: DiffArgs,
 ) {
     if (maxDepth != null && (maxDepth < 0 || maxDepth > MAX_DEPTH)) {
         throw badInput(`maxDepth must be between 0 and ${MAX_DEPTH}`);
@@ -69,6 +79,8 @@ export function diffParams(
             base: baseHash,
             target: targetHash,
             depth: neo4j.int(isLeaf ? 0 : (maxDepth ?? -1)),
+            // Every path is a single name, even when it contains "/"
+            flat: maxDepth === 1 || (!!collection && edges.length === 0),
         };
     };
 
@@ -91,6 +103,7 @@ export function diffParams(
                     ),
                 ],
         withIntermediates,
+        nameContains,
         status: Object.keys(FROM_PROCEDURE).filter((name) =>
             status?.includes(FROM_PROCEDURE[name]),
         ),
@@ -107,7 +120,7 @@ export async function diffPage(
     page: OffsetPage,
 ): Promise<{ items: DiffRow[]; next: string | null }> {
     const { records } = await tx.run(
-        `${DIFF}
+        `${diffQuery(params)}
 RETURN status, type AS kind, path, old_props, new_props
 SKIP $skip LIMIT $limit`,
         { ...params, ...page.params },
@@ -137,7 +150,7 @@ export async function countDiff(
     params: Params,
 ): Promise<number> {
     const { records } = await tx.run(
-        `${DIFF}
+        `${diffQuery(params)}
 RETURN count(*) AS count`,
         params,
     );

@@ -60,6 +60,11 @@ type Query {
         withIntermediates: Boolean! = false
         "All but UNCHANGED by default"
         status: [ChangeStatus!]
+        """
+        Only the rows whose own name contains this. Case-insensitive.
+        Deeper than the direct children, a name that contains `/` is only searched after the last one
+        """
+        nameContains: String
         first: Int! = 100
         after: String
     ): DiffPage!
