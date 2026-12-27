@@ -148,6 +148,16 @@ RETURN count(*) AS count`,
 const prefix = (name: string) =>
     name === "" || name.endsWith("/") ? name : `${name}/`;
 
+/** Every name that this path can start with. */
+const firstNames = (path: string) => [
+    "",
+    path,
+    ...[...path.matchAll(/\//g)].flatMap(({ index }) => [
+        path.slice(0, index),
+        path.slice(0, index + 1),
+    ]),
+];
+
 /** Is this row the compared node itself, not a child with an empty name? */
 const isRoot = ({ path, kind, before, after }: DiffRow, root: Located) =>
     path === "" &&
@@ -193,21 +203,16 @@ export async function diffNames(
             for (const { hash, rest } of trails.filter(
                 (trail) => trail.kind === kind,
             )) {
-                parents.set(hash, (parents.get(hash) ?? new Set()).add(rest));
+                const names = parents.get(hash) ?? new Set();
+                parents.set(hash, names);
+                firstNames(rest).forEach((name) => names.add(name));
             }
             const collection = (base ?? target)?.collection;
             const edges =
                 depth === 0 && collection
                     ? catalog.entryPoints(kind, collection)
                     : catalog.inner(kind);
-            for (const match of await matchChildren(
-                tx,
-                kind,
-                edges,
-                parents,
-                `any(path IN parent.wanted WHERE path = r.name OR path STARTS WITH
-    CASE WHEN r.name = '' OR r.name ENDS WITH '/' THEN r.name ELSE r.name + '/' END)`,
-            )) {
+            for (const match of await matchChildren(tx, kind, edges, parents)) {
                 const key = `${kind} ${match.parent}`;
                 const siblings = matches.get(key);
                 if (siblings) siblings.push(match);
@@ -221,13 +226,12 @@ export async function diffNames(
             const { kind, before, after } = rows[row];
             for (const child of matches.get(`${trail.kind} ${trail.hash}`) ??
                 []) {
-                const path = [...trail.names, child.name];
                 if (
                     child.name === rest &&
                     child.kind === kind &&
                     child.hash === (after ?? before)!.hash
                 ) {
-                    names[row] = path;
+                    names[row] = [...trail.names, child.name];
                 } else if (rest.startsWith(prefix(child.name))) {
                     const left = rest.slice(prefix(child.name).length);
                     next.set(
@@ -237,7 +241,7 @@ export async function diffNames(
                             hash: child.hash,
                             row,
                             rest: left,
-                            names: path,
+                            names: [...trail.names, child.name],
                         },
                     );
                 }

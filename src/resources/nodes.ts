@@ -78,23 +78,23 @@ RETURN ${projection(catalog, kind)} AS node`,
 type Match = Ref & { parent: string; name: string; order: number };
 
 /**
- * The children of many nodes of one kind whose name passes `test`, a Cypher
- * condition on `r.name` and `parent.wanted`. One pass over the edges of a node,
- * whatever the number of names.
+ * The children of many nodes of one kind that have one of the wanted names, in
+ * lower case with `ignoreCase`. One pass over the edges of a node, whatever the
+ * number of names.
  */
 export async function matchChildren(
     tx: ManagedTransaction,
     kind: string,
     edges: Edge[],
     parents: Map<string, Set<string>>,
-    test: string,
+    ignoreCase = false,
 ): Promise<Match[]> {
     if (edges.length === 0) return [];
     const { records } = await tx.run(
         `
 UNWIND $parents AS parent
 MATCH (:${kind} {hash: parent.hash})-[r:${relTypes(edges)}]->(c)
-WHERE ${test}
+WHERE ${ignoreCase ? "toLower(r.name)" : "r.name"} IN parent.wanted
 RETURN parent.hash AS parent, r.name AS name, type(r) AS rel, labels(c) AS labels, c.hash AS hash`,
         {
             parents: [...parents].map(([hash, wanted]) => ({
@@ -179,9 +179,6 @@ RETURN commit, n.hash AS hash`,
     const stopped = new Map<number, { rel: string; sources: Ref[] }>();
 
     const fold = (name: string) => (ignoreCase ? name.toLowerCase() : name);
-    const test = ignoreCase
-        ? "toLower(r.name) IN parent.wanted"
-        : "r.name IN parent.wanted";
 
     for (let i = 0; ; i++) {
         const lookups = new Map<
@@ -214,7 +211,7 @@ RETURN commit, n.hash AS hash`,
                 kind,
                 edges,
                 parents,
-                test,
+                ignoreCase,
             )) {
                 const key = `${group} ${match.parent} ${fold(match.name)}`;
                 const matches = children.get(key);
