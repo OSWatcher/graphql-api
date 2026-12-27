@@ -36,3 +36,12 @@ WINBINDEX_FETCH_TIMEOUT_MS=15000
 # Default: DigitalProductId,ProductId
 SENSITIVE_REGISTRY_VALUES=
 ~~~
+
+## Resource manifests
+
+The generic queries (`resources.graphql`) only know the resource kinds described by the `(:Manifest)` nodes of the
+graph. To add them to a corpus that has none:
+
+~~~
+NEO4J_URI=bolt://localhost:7687 node scripts/load-manifests.mjs ../oswatcher/docs/adr/manifests
+~~~

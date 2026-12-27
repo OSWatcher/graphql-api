@@ -17,6 +17,10 @@ The API implements multiple layers of access control to protect sensitive data a
 > it) to restore this filtering. The rest of this section describes the
 > mechanism as designed, not current runtime behavior.
 
+> **The generic queries (`resources.graphql`) are not covered**, even with the
+> plugin enabled: the filter recognizes the shape of the typed responses, and
+> `node`, `resolve` and `history` return a value without its name.
+
 ### Purpose
 
 Protects Windows registry data by redacting sensitive product keys and license identifiers (e.g., `ProductId`) from all responses, regardless of authentication status.
