@@ -20,9 +20,11 @@ function recordingSchema() {
         queries.push(query);
         const row: Record<string, any> = {
             ref: "main",
-            commit: query.includes("HAS_PREVIOUS")
-                ? { properties: { hash: HASH } }
-                : HASH,
+            commit: query.includes("RETURN ref")
+                ? { hash: HASH }
+                : query.includes("HAS_PREVIOUS")
+                  ? { properties: { hash: HASH } }
+                  : HASH,
             hash: HASH,
         };
         const answered = ["RETURN ref", "HAS_PREVIOUS", "ROOT"];
@@ -81,6 +83,17 @@ describe("what a client sends never reaches the text of a query", () => {
             'history(selector: "/f", kind: $evil, range: {startRef: "main"}) {next}',
             true,
         ],
+        [
+            "matrix container",
+            'matrix(childrenOf: $item, nameContains: $evil, commits: ["main"]) {next}',
+            false,
+        ],
+        [
+            "matrix kind",
+            'matrix(rows: [{selector: "/f", kind: $evil}], commits: ["main"]) {next}',
+            true,
+        ],
+        ["commit filter", "commits(where: {hash: $evil}) {hash}", false],
         [
             "searched kind",
             'searchNames(input: {term: $evil, kinds: [$evil], range: {startRef: "main"}}) {truncated}',

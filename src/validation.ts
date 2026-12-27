@@ -1,25 +1,11 @@
 import { z } from "zod";
-import { CommitHistoryDirection, DiffStatus, EntityType } from "./ogm-types.js";
+import { CommitRange, DiffStatus, EntityType } from "./ogm-types.js";
+import { CommitRangeSchema } from "./resources/commits.js";
 
 // Git commit hash validation (40 character hex string)
 const GitSHA1Schema = z
     .string()
     .regex(/^[a-f0-9]{40}$/i, "Invalid commit hash format");
-
-// CommitScope enum removed - replaced by direction + include_updates in CommitRange
-
-// Commit history direction enum - map to OGM enum
-const CommitHistoryDirectionSchema = z
-    .enum(["FORWARD", "BACKWARD"])
-    .transform((val) => {
-        switch (val) {
-            case "FORWARD":
-                return CommitHistoryDirection.Forward;
-            case "BACKWARD":
-                return CommitHistoryDirection.Backward;
-            // No default case needed; enum validation ensures only valid values.
-        }
-    });
 
 // Entity type enum - map to OGM enum
 const EntityTypeSchema = z
@@ -38,23 +24,13 @@ const EntityTypeSchema = z
         }
     });
 
-// Ref can be commit hash or branch name
-const CommitRefSchema = z.string().min(1).max(255);
-
-// Commit range validation
-export const CommitRangeSchema = z.object({
-    startRef: CommitRefSchema,
-    direction: CommitHistoryDirectionSchema.default(
-        CommitHistoryDirection.Backward,
-    ),
-    include_updates: z.boolean().default(false),
-    branch: z.string().min(1).max(255).optional().nullable(),
-    endRef: CommitRefSchema.optional().nullable(),
-});
+const TypedCommitRangeSchema = CommitRangeSchema.transform(
+    (range) => range as CommitRange,
+);
 
 // Search input validation
 export const SearchInputSchema = z.object({
-    commit_range: CommitRangeSchema,
+    commit_range: TypedCommitRangeSchema,
     search_term: z
         .string()
         .min(1, "Search term cannot be empty")
@@ -70,7 +46,7 @@ export const GitLogArgsSchema = z.object({
         .min(1, "Path cannot be empty")
         .startsWith("/", "Path must be absolute"),
     context: EntityTypeSchema,
-    commit_range: CommitRangeSchema,
+    commit_range: TypedCommitRangeSchema,
     options: z
         .object({
             limit: z.number().int().positive().max(1000).default(50),
@@ -80,12 +56,6 @@ export const GitLogArgsSchema = z.object({
         })
         .optional()
         .nullable(),
-});
-
-// Fetch commit history arguments
-export const FetchCommitHistoryArgsSchema = z.object({
-    commit_hash: GitSHA1Schema,
-    direction: CommitHistoryDirectionSchema.optional(),
 });
 
 // Traverse path arguments
@@ -126,20 +96,4 @@ export const GetCommitCapabilitiesArgsSchema = z.object({
 // Get blobs with symbols arguments
 export const GetBlobsWithSymbolsArgsSchema = z.object({
     commit_hash: GitSHA1Schema,
-});
-
-// Blob hash validation (SHA-1 format, same as commits)
-export const BlobHashParamSchema = z.object({
-    hash: GitSHA1Schema,
-});
-
-// Blob download arguments (GET /blob/:hash)
-export const BlobDownloadArgsSchema = BlobHashParamSchema;
-
-// Blob upload arguments (PUT /blob/:hash)
-export const BlobUploadArgsSchema = z.object({
-    hash: GitSHA1Schema,
-    // Future fields for upload metadata
-    // contentType: z.string().optional(),
-    // size: z.number().int().positive().optional(),
 });

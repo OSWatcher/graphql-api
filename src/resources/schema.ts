@@ -22,11 +22,13 @@ import {
 import { badInput } from "./errors.js";
 import { historyPage } from "./history.js";
 import { Catalog, catalogLoader } from "./manifest.js";
+import { MatrixArgs, matrixPage } from "./matrix.js";
 import { fetchNodes, locate, NodeRefInput, Ref, resolveAll } from "./nodes.js";
 import { OffsetPage, pageSize } from "./page.js";
 import { provenancePage } from "./provenance.js";
 import { NameMatch, searchNames, SearchNamesInput } from "./search.js";
 import { parseSelector } from "./selector.js";
+import { timeAxisResolvers } from "./time-axis.js";
 
 const MAX_TARGETS = 5000;
 const SEARCH_TIMEOUT_MS = 10 * 60 * 1000;
@@ -49,10 +51,14 @@ export function createResourceSchema(driver: Driver): GraphQLSchema {
         return read(driver, (tx) => work(tx, catalog));
     };
 
+    const timeAxis = timeAxisResolvers(driver);
+
     return makeExecutableSchema({
         typeDefs: readFileSync("./resources.graphql", "utf-8"),
         resolvers: {
             JSON: GraphQLJSON,
+            DateTime: timeAxis.DateTime,
+            Commit: timeAxis.Commit,
             Manifest: {
                 kinds: ({ kinds }: Catalog["manifests"][number]) =>
                     Object.entries(kinds).map(([name, { props }]) => ({
@@ -64,6 +70,8 @@ export function createResourceSchema(driver: Driver): GraphQLSchema {
                     })),
             },
             Query: {
+                ...timeAxis.Query,
+
                 manifests: async () => (await loadCatalog()).manifests,
 
                 node: (_: unknown, { of }: { of: NodeRefInput }) =>
@@ -232,6 +240,15 @@ export function createResourceSchema(driver: Driver): GraphQLSchema {
                     const page = new OffsetPage(args.first, args.after);
                     return inGraph((tx, catalog) =>
                         historyPage(tx, catalog, args, page),
+                    );
+                },
+
+                matrix: (_: unknown, args: PageArgs & MatrixArgs) => {
+                    const page = new OffsetPage(args.first, args.after);
+                    return inGraph((tx, catalog) =>
+                        matrixPage(tx, catalog, args, page, (refs) =>
+                            inGraph((tx) => fetchNodes(tx, catalog, refs)),
+                        ),
                     );
                 },
 

@@ -1,6 +1,5 @@
 import { Driver } from "neo4j-driver";
 import {
-    buildCommitRangeQuery,
     searchFSInCommitsQuery,
     searchRegistryInCommitsQuery,
     searchSymbolInCommitsQuery,
@@ -12,6 +11,7 @@ import {
     CommitHistoryDirection,
 } from "./ogm-types.js";
 import { resolveRef } from "./commits.js";
+import { buildCommitRangeQuery } from "./resources/commits.js";
 import { OpenTransaction, runQueries } from "./lib/run-queries.js";
 
 // Unified search result type (internal)

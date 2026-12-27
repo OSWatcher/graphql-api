@@ -1,10 +1,13 @@
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Router, Request, Response } from "express";
-import { BlobHashParamSchema } from "./validation.js";
-import { ZodError } from "zod";
+import { z, ZodError } from "zod";
 import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
 import { WinbindexConfig, tryServeFromWinbindex } from "./winbindex.js";
+
+const BlobHashParamSchema = z.object({
+    hash: z.string().regex(/^[a-f0-9]{40}$/i, "Invalid commit hash format"),
+});
 
 export const createRestRouter = (
     objectStorageUri: string,

@@ -9,7 +9,7 @@ import neo4j from "neo4j-driver";
 import * as dotenv from "dotenv";
 import { cleanEnv, str, url, bool, num } from "envalid";
 import { createConstraintsIfNotExists } from "./constraints.js";
-import { resolvers } from "./resolvers.js";
+import { resolvers, typedCommitFields } from "./resolvers.js";
 import { createResourceSchema } from "./resources/schema.js";
 import { createRestRouter } from "./rest-routes.js";
 import { createRateLimit, getClientIp, TRUSTED_PROXIES } from "./rate-limit.js";
@@ -120,6 +120,7 @@ async function main() {
                 await neoSchema.getSchema(),
                 createResourceSchema(driver),
             ],
+            resolvers: typedCommitFields(driver),
         });
 
         // Create Express app and HTTP server

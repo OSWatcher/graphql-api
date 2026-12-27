@@ -7,7 +7,7 @@ import {
     CommitHistoryDirection,
     DiffItem,
 } from "../ogm-types.js";
-import { buildCommitRangeQuery } from "../queries.js";
+import { buildCommitRangeQuery } from "../resources/commits.js";
 import { resolveRef } from "../commits.js";
 import { diffNodesAtInternal } from "../diff/diff.js";
 import { get_entity_root } from "./path-resolvers.js";

@@ -1,15 +1,9 @@
-import {
-    fetch_commit_history,
-    get_commit_capabilities,
-    get_blobs_with_symbols,
-} from "./commits.js";
+import { get_commit_capabilities, get_blobs_with_symbols } from "./commits.js";
 import { diffNodesAtInternal } from "./diff/diff.js";
 import {
-    Commit,
     SearchResult,
     DiffItem,
     DiffNodesAtResult,
-    CommitHistoryDirection,
     GitLogResult,
 } from "./ogm-types.js";
 import { get_path_entry } from "./filesystem.js";
@@ -20,7 +14,6 @@ import { Driver } from "neo4j-driver";
 import { OGM } from "@neo4j/graphql-ogm";
 import {
     SearchInputSchema,
-    FetchCommitHistoryArgsSchema,
     TraversePathArgsSchema,
     DiffNodesArgsSchema,
     GetCommitCapabilitiesArgsSchema,
@@ -34,6 +27,24 @@ const MAX_SEARCH_RESULTS = 10_000;
 const SEARCH_TIMEOUT_MS = 10 * 60 * 1000;
 /** Searching the whole history for a symbol legitimately takes over 20 minutes. */
 const SEARCH_STREAM_TIMEOUT_MS = 60 * 60 * 1000;
+
+/** Fields of the typed Commit that the commits of resources/time-axis.ts lack */
+export const typedCommitFields = (driver: Driver) => ({
+    Commit: {
+        filesystemConnection: async ({ hash }: { hash: string }) => {
+            const { records } = await driver.executeQuery(
+                "MATCH (:Commit {hash: $hash})-[:OWNS_FILESYSTEM]->(t:Tree) RETURN t.hash AS hash",
+                { hash },
+                { routing: "READ" },
+            );
+            return {
+                edges: records.map((record) => ({ node: record.toObject() })),
+                totalCount: records.length,
+                pageInfo: { hasNextPage: false, hasPreviousPage: false },
+            };
+        },
+    },
+});
 
 export const resolvers = (driver: Driver, _ogm: OGM) => {
     return {
@@ -80,24 +91,6 @@ export const resolvers = (driver: Driver, _ogm: OGM) => {
             },
         },
         Query: {
-            async fetchCommitHistory(_source: unknown, args: unknown) {
-                // Validate input
-                const validatedArgs = FetchCommitHistoryArgsSchema.parse(args);
-                const {
-                    commit_hash,
-                    direction = CommitHistoryDirection.Backward,
-                } = validatedArgs;
-
-                const results: Commit[] = [];
-                for await (const commit of fetch_commit_history(
-                    driver,
-                    commit_hash,
-                    direction,
-                )) {
-                    results.push(commit);
-                }
-                return results;
-            },
             async diffNodesAt(
                 _source: unknown,
                 args: unknown,

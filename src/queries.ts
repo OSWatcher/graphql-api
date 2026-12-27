@@ -1,5 +1,3 @@
-import { CommitHistoryDirection } from "./ogm-types.js";
-
 // diff
 export const NODES_DIFF_QUERY = `
 CALL oswatcher.diffTreesRecursive($parentLabel, $base, $diffee, $basePath, $filter, $maxDepth, $withIntermediates, $statusFilter)
@@ -7,124 +5,11 @@ YIELD status, type, path, old_props, new_props
 RETURN status, type, path, old_props, new_props
 `;
 
-// get commits in range (DEPRECATED - replaced by buildCommitRangeQuery)
-export const getCommitsInRangeQuery = `
-MATCH (start:Commit {hash: $startCommit})
-OPTIONAL MATCH (end:Commit {hash: $endCommit})
-
-// Single commit mode
-OPTIONAL MATCH (single:Commit)
-WHERE $scope = "SINGLE" AND single = start
-
-// History mode (backwards only)
-OPTIONAL MATCH (start)-[:HAS_PREVIOUS*0..]->(history:Commit)
-WHERE $scope = "HISTORY"
-
-// History with updates mode (bidirectional)
-OPTIONAL MATCH (start)-[:HAS_PREVIOUS*0..]-(historyWithUpdates:Commit)
-WHERE $scope = "HISTORY_WITH_UPDATES"
-
-// Range mode
-OPTIONAL MATCH (start)-[:HAS_PREVIOUS*0..]->(range:Commit)
-WHERE $scope = "RANGE" AND (range = end OR (range)-[:HAS_PREVIOUS*0..]->(end))
-
-// Collect all non-null results
-WITH coalesce(single, history, historyWithUpdates, range) AS commit
-WHERE commit IS NOT NULL
-RETURN commit
-`;
-
 // Resolve branch name to commit hash
 export const RESOLVE_BRANCH_REF_QUERY = `
 MATCH (b:Branch {name: $branchName})-[:TRACKS_COMMIT]->(c:Commit)
 RETURN c.hash as hash
 `;
-
-/**
- * Build Cypher query for fetching commits based on CommitRange parameters
- * Replaces the old scope-based getCommitsInRangeQuery
- *
- * @param direction - FORWARD or BACKWARD traversal
- * @param include_updates - Whether to include update/patch branches
- * @param branch - Optional branch name to filter commits
- * @param hasEndRef - Whether an endRef was provided (for range queries)
- */
-export function buildCommitRangeQuery(
-    direction: CommitHistoryDirection,
-    include_updates: boolean,
-    branch: string | null,
-    hasEndRef: boolean,
-): string {
-    // Determine relationship pattern
-    let relationshipPattern: string;
-
-    if (direction === CommitHistoryDirection.Backward) {
-        // BACKWARD: follow HAS_PREVIOUS forward
-        relationshipPattern = include_updates
-            ? "-[:HAS_PREVIOUS*0..]-(c)" // Undirected (includes update branches)
-            : "-[:HAS_PREVIOUS*0..]->(c)"; // Directed (releases only)
-    } else {
-        // FORWARD: follow HAS_PREVIOUS backward
-        relationshipPattern = include_updates
-            ? "-[:HAS_PREVIOUS*0..]-(c)" // Undirected
-            : "<-[:HAS_PREVIOUS*0..]-(c)"; // Reverse directed
-    }
-
-    // Build query
-    let query = `
-MATCH (start:Commit {hash: $startHash})`;
-
-    // Add branch filter if specified - must aggregate before traversal
-    // Get all commits reachable from the branch, not just the HEAD commit
-    if (branch) {
-        query += `
-MATCH (branch:Branch {name: $branch})-[:TRACKS_COMMIT]->(branchHead:Commit)
-MATCH (branchHead)-[:HAS_PREVIOUS*0..]->(tracked:Commit)
-WITH start, COLLECT(tracked) as trackedCommits`;
-    }
-    // Add end ref for range queries
-    if (hasEndRef) {
-        query += `
-MATCH (end:Commit {hash: $endHash})`;
-        // Preserve trackedCommits in WITH clause if branch filter exists
-        if (branch) {
-            query += `
-WITH start, end, trackedCommits`;
-        }
-    }
-
-    // Add traversal pattern
-    query += `
-MATCH path = (start)${relationshipPattern}`;
-
-    // Add WHERE clauses
-    const whereClauses: string[] = [];
-
-    if (branch) {
-        whereClauses.push("c IN trackedCommits");
-    }
-
-    if (hasEndRef) {
-        // Range query: ensure c is between start and end
-        if (direction === CommitHistoryDirection.Backward) {
-            whereClauses.push("(c = end OR (c)-[:HAS_PREVIOUS*0..]->(end))");
-        } else {
-            whereClauses.push("(c = end OR (end)-[:HAS_PREVIOUS*0..]->(c))");
-        }
-    }
-
-    if (whereClauses.length > 0) {
-        query += `
-WHERE ${whereClauses.join(" AND ")}`;
-    }
-
-    // Nearest first: git log relies on this order to pair commits
-    query += `
-RETURN c as commit
-ORDER BY length(path)`;
-
-    return query;
-}
 
 // search within specific commits
 export const searchFSInCommitsQuery = `
@@ -257,43 +142,6 @@ RETURN c.hash AS hash, labels(c)[0] AS label, r.name AS name
 ORDER BY size(r.name) DESC
 `;
 };
-
-// constraints
-const CONSTRAINT_LABELS = {
-    Blob: "Blob",
-    Tree: "Tree",
-    Commit: "Commit",
-} as const;
-
-export const createConstraintQuery = (label: string) => {
-    const safeLabel =
-        CONSTRAINT_LABELS[label as keyof typeof CONSTRAINT_LABELS];
-    if (!safeLabel) {
-        throw new Error("Invalid constraint label");
-    }
-    return `
-CREATE CONSTRAINT ${safeLabel.toLowerCase()}_hash_unique IF NOT EXISTS
-FOR (n:${safeLabel})
-REQUIRE n.hash IS UNIQUE
-`;
-};
-
-// commit
-export const FETCH_COMMIT_HISTORY_BACKWARD_QUERY = `
-MATCH (start:Commit {hash: $commit_hash})-[:HAS_PREVIOUS*0..]->(c:Commit)
-OPTIONAL MATCH (c)-[:HAS_PREVIOUS]->(previous:Commit)
-OPTIONAL MATCH (c)<-[:HAS_PREVIOUS]-(next:Commit)
-OPTIONAL MATCH (c)-[:OWNS_FILESYSTEM]->(filesystem:Tree)
-RETURN c, previous, filesystem, COLLECT(next) AS nextCommits
-`;
-
-export const FETCH_COMMIT_HISTORY_FORWARD_QUERY = `
-MATCH (start:Commit {hash: $commit_hash})<-[:HAS_PREVIOUS*0..]-(c:Commit)
-OPTIONAL MATCH (c)-[:HAS_PREVIOUS]->(previous:Commit)
-OPTIONAL MATCH (c)<-[:HAS_PREVIOUS]-(next:Commit)
-OPTIONAL MATCH (c)-[:OWNS_FILESYSTEM]->(filesystem:Tree)
-RETURN c, previous, filesystem, COLLECT(next) AS nextCommits
-`;
 
 // which kinds of data were extracted from the files of a commit
 // Looks at the files only: walking on into every registry key and symbol

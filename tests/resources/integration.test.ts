@@ -306,6 +306,186 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
         ]);
     });
 
+    describe("matrix", () => {
+        const matrix = async (args: string, first = 100) => {
+            const fields =
+                "commits { name } containerIn rowCount stableCount commonCount uniqueCount rows { name selector kind presentIn distinctHashes firstCommit { name } lastCommit { name } constant cells { state hash props } } next";
+            const result = await query(
+                `{ matrix(${args}, first: ${first}) { ${fields} } }`,
+            );
+            return result.matrix;
+        };
+        const UPDATES = `range: {startRef: "tiny-1.0"}`;
+        const values = (row: any) =>
+            row.cells.map((c: any) => c.props?.value ?? c.state);
+
+        it("of given selectors", async () => {
+            const { commits, rows } = await matrix(
+                `rows: [{selector: "${PORT}"}, {selector: "${APP}::HAS_INI/ini/log/level"}, {selector: "/etc/hostname::HAS_INI/ini"}], commits: ["tiny-1.0", "tiny"]`,
+            );
+            expect(commits.map((c: any) => c.name)).toEqual([
+                "KB-0003",
+                "tiny-2.0",
+            ]);
+            expect(rows.map(values)).toEqual([
+                ["8080", "443"],
+                ["ABSENT", "warning"],
+                ["NOT_EXTRACTED", "NOT_EXTRACTED"],
+            ]);
+            expect(rows[1]).toMatchObject({
+                selector: `${APP}::HAS_INI/ini/log/level`,
+                presentIn: 1,
+                firstCommit: { name: "tiny-2.0" },
+                lastCommit: { name: "tiny-2.0" },
+            });
+            expect(rows[2].firstCommit).toBeNull();
+        });
+
+        it("of the children of a container of a toy resource", async () => {
+            const { commits, rows, ...counts } = await matrix(
+                `childrenOf: "${APP}::HAS_INI/ini/server", ${UPDATES}`,
+            );
+            expect(commits.map((c: any) => c.name)).toEqual([
+                "tiny-1.0",
+                "KB-0001",
+                "KB-0002",
+                "KB-0003",
+            ]);
+            expect(rows.map((row: any) => [row.name, ...values(row)])).toEqual([
+                ["host", "localhost", "localhost", "0.0.0.0", "0.0.0.0"],
+                ["port", "80", "8080", "8080", "8080"],
+                ["tls", "ABSENT", "on", "on", "on"],
+            ]);
+            expect(counts).toEqual({
+                containerIn: 4,
+                rowCount: 3,
+                stableCount: 0,
+                commonCount: 2,
+                uniqueCount: 0,
+                next: null,
+            });
+        });
+
+        it("agrees with resolve on a directory", async () => {
+            const { commits, rows, rowCount } = await matrix(
+                `childrenOf: "/etc", ${UPDATES}`,
+            );
+            expect(rows).toHaveLength(rowCount);
+            const targets = rows.flatMap((row: any) =>
+                commits.map(
+                    (_: any, i: number) =>
+                        `{commit: "${["3977b43c49945b480631e67b1bc060e50c7a3497", "6a1398396024408d266461e22ef39676bf693d89", "f172f75247b08f614ccf9772962ec8d180cfe3a2", "125247257cb55ab3fa761964dba1c5dd5775a8d7"][i]}", selector: ${JSON.stringify(row.selector)}}`,
+                ),
+            );
+            const { resolve } = await query(
+                `{ resolve(targets: [${targets}]) { state node { hash } } }`,
+            );
+            expect(
+                rows.flatMap((row: any) =>
+                    row.cells.map((c: any) => [c.state, c.hash]),
+                ),
+            ).toEqual(resolve.map((r: any) => [r.state, r.node?.hash ?? null]));
+            // The file that became a directory
+            const plugins = rows.find((row: any) => row.name === "plugins");
+            expect(plugins).toMatchObject({ kind: null, distinctHashes: 3 });
+        });
+
+        it("lists the rows of a set, page by page", async () => {
+            const names = async (set: string) => {
+                const all: string[] = [];
+                let after: string | null = null;
+                do {
+                    const page: any = await matrix(
+                        `childrenOf: "/etc", ${UPDATES}, set: ${set}${after ? `, after: "${after}"` : ""}`,
+                        2,
+                    );
+                    all.push(...page.rows.map((row: any) => row.name));
+                    after = page.next;
+                } while (after);
+                return all;
+            };
+            expect(await names("STABLE")).toEqual(["empty.conf", "shared.ini"]);
+            expect(await names("COMMON")).toEqual([
+                "plugins",
+                "app.ini",
+                "empty.conf",
+                "hostname",
+                "shared.ini",
+            ]);
+            expect(await names("UNIQUE")).toEqual(["new-name.conf"]);
+        });
+
+        it("compares only the commits that have the container", async () => {
+            // A file in the first two commits, then a directory
+            const { containerIn, stableCount, commonCount, rows } =
+                await matrix(`childrenOf: "/etc/plugins", ${UPDATES}`);
+            expect([containerIn, stableCount, commonCount]).toEqual([2, 1, 2]);
+            expect(
+                rows.map((row: any) => [row.name, row.presentIn, row.constant]),
+            ).toEqual([
+                ["a.ini", 2, true],
+                ["b.ini", 2, false],
+            ]);
+        });
+
+        it("refuses contradictory arguments", async () => {
+            for (const args of [
+                `${UPDATES}`,
+                `childrenOf: "/etc"`,
+                `childrenOf: "/etc", rows: [{selector: "/etc"}], ${UPDATES}`,
+                `rows: [{selector: "${APP}::HAS_INI"}], ${UPDATES}`,
+            ]) {
+                await expect(matrix(args)).rejects.toThrow();
+            }
+        });
+    });
+
+    it("branches, commits and their history", async () => {
+        const { branches, one, commits, none } = await query(`{
+            branches { name tracks { name hash } }
+            one: branches(where: {name: "tiny"}) { tracks { date previous { name } next { name } } }
+            commits(where: {hash: "3977b43c49945b480631e67b1bc060e50c7a3497"}) { name description date previous { name } next { name } }
+            none: commits(where: {hash: "nope"}) { name }
+        }`);
+        expect(branches.map((b: any) => [b.name, b.tracks.name])).toEqual([
+            ["tiny", "tiny-2.0"],
+            ["tiny-1.0", "KB-0003"],
+        ]);
+        expect(one[0].tracks).toEqual({
+            date: "2025-01-01T00:00:00.000Z",
+            previous: { name: "tiny-1.0" },
+            next: [],
+        });
+        expect(commits[0]).toMatchObject({
+            name: "tiny-1.0",
+            description: "Tiny OS 1.0",
+            previous: null,
+        });
+        expect(commits[0].next.map((c: any) => c.name).sort()).toEqual([
+            "KB-0001",
+            "tiny-2.0",
+        ]);
+        expect(none).toEqual([]);
+
+        const history = async (args: string) =>
+            (
+                await query(`{ fetchCommitHistory(${args}) { name } }`)
+            ).fetchCommitHistory.map((c: any) => c.name);
+        expect(
+            await history(
+                `commit_hash: "125247257cb55ab3fa761964dba1c5dd5775a8d7"`,
+            ),
+        ).toEqual(["KB-0003", "KB-0002", "KB-0001", "tiny-1.0"]);
+        expect(
+            await history(
+                `commit_hash: "6a1398396024408d266461e22ef39676bf693d89", direction: FORWARD`,
+            ),
+        ).toEqual(["KB-0001", "KB-0002", "KB-0003"]);
+        await expect(
+            query("{ commits { previous { previous { name } } } }"),
+        ).rejects.toThrow("only be followed once");
+    });
+
     it("provenance leads back to the node, from every kind", async () => {
         const kinds = await cypher(
             "MATCH (n) WHERE n.hash IS NOT NULL AND NOT n:Commit RETURN labels(n)[0] AS kind, collect(n.hash) AS hashes",

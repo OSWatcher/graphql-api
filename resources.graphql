@@ -79,6 +79,30 @@ type Query {
         after: String
     ): HistoryPage!
 
+    """
+    What some selectors lead to at many commits: a heatmap, or a comparison of N systems.
+    The rows are the given ones, or every child that a container has in any of the commits.
+    The counts and the sets are about all the rows, not only the ones of the page.
+    """
+    matrix(
+        "The rows, in this order"
+        rows: [MatrixRowInput!]
+        "Or a container: one row per name below it, in the order of `children`"
+        childrenOf: String
+        "Only with `childrenOf`. Case-insensitive"
+        nameContains: String
+        "The columns, in this order: commit hashes or branch names"
+        commits: [String!]
+        "Or a range of commits: the columns are the oldest first"
+        range: CommitRange
+        "Also puts the names that differ by case in one row, unless one commit has several"
+        ignoreCase: Boolean! = false
+        "Only the rows of this set"
+        set: MatrixSet
+        first: Int! = 100
+        after: String
+    ): Matrix!
+
     "Every commit that contains a node, and where"
     provenance(
         kind: String!
@@ -89,6 +113,14 @@ type Query {
 
     "Search the names of the nodes in a range of commits. See `searchNamesStream` for more results than a page"
     searchNames(input: SearchNamesInput!, first: Int! = 100): NameMatchPage!
+
+    branches(where: BranchWhere): [Branch!]!
+    commits(where: CommitWhere): [Commit!]!
+    "The commits that lead to this one, or with FORWARD the ones that come from it. The nearest first"
+    fetchCommitHistory(
+        commit_hash: String!
+        direction: CommitHistoryDirection = BACKWARD
+    ): [Commit!]!
 }
 
 type Subscription {
@@ -97,6 +129,7 @@ type Subscription {
 }
 
 scalar JSON
+scalar DateTime
 
 enum ChangeStatus {
     ADDED
@@ -110,6 +143,19 @@ enum ResolutionState {
     ABSENT
     "The file is there, but nothing was extracted from it: whether it has the item is unknown"
     NOT_EXTRACTED
+}
+
+"""
+"Every commit" leaves out the ones that tell nothing: without the container of `childrenOf`, or
+where nothing was extracted from the file
+"""
+enum MatrixSet {
+    "The same in every commit"
+    STABLE
+    "In every commit, the same or not"
+    COMMON
+    "In one commit only"
+    UNIQUE
 }
 
 enum CommitHistoryDirection {
@@ -150,6 +196,20 @@ input ResolveTarget {
     kind: String
 }
 
+input MatrixRowInput {
+    selector: String!
+    "Which node to take, when a name leads to nodes of several kinds"
+    kind: String
+}
+
+input BranchWhere {
+    name: String
+}
+
+input CommitWhere {
+    hash: String
+}
+
 input SearchNamesInput {
     term: String!
     range: CommitRange!
@@ -182,12 +242,31 @@ type ManifestEdge {
     from: String!
     rel: String!
     to: String!
-    "True when it attaches the resource to a node of another manifest"
+    "True when it attaches something to a node of another manifest"
     entryPoint: Boolean!
-    "Entry points only: tree, table, or the name of a custom renderer"
+    """
+    `tree`, `table`, or the name of a custom renderer. Null on the edges inside a resource, and on
+    the entry points that are an attribute of the node instead of a resource to browse
+    """
     display: String
-    "Entry points only"
+    "Null when `display` is"
     title: String
+}
+
+type Branch {
+    name: String!
+    tracks: Commit
+}
+
+type Commit {
+    hash: String!
+    name: String!
+    description: String
+    date: DateTime!
+    "The commit before this one. Not on a commit reached through `previous` or `next`"
+    previous: Commit
+    "The commits after this one. Not on a commit reached through `previous` or `next`"
+    next: [Commit!]!
 }
 
 type CommitInfo {
@@ -283,6 +362,45 @@ type HistoryEntry {
 type HistoryPage {
     items: [HistoryEntry!]!
     next: String
+}
+
+type Matrix {
+    commits: [CommitInfo!]!
+    "In how many commits the container of `childrenOf` is: the sets are about these ones"
+    containerIn: Int
+    "All the rows, whatever `set` is"
+    rowCount: Int!
+    stableCount: Int!
+    commonCount: Int!
+    uniqueCount: Int!
+    rows: [MatrixRow!]!
+    next: String
+}
+
+type MatrixRow {
+    name: String!
+    "For a container and `ignoreCase`, the spelling of the last commit that has it"
+    selector: String!
+    "Null when it is not the same in all the commits. With `rows`, the wanted kind"
+    kind: String
+    "One per commit, in the same order"
+    cells: [MatrixCell!]!
+    "In how many commits it is"
+    presentIn: Int!
+    distinctHashes: Int!
+    "The first and last columns that have it, null when none has"
+    firstCommit: CommitInfo
+    lastCommit: CommitInfo
+    "The same in every commit: the row is in the STABLE set"
+    constant: Boolean!
+}
+
+"`kind`, `hash` and `props` are null unless it is FOUND"
+type MatrixCell {
+    state: ResolutionState!
+    kind: String
+    hash: String
+    props: JSON
 }
 
 type Occurrence {

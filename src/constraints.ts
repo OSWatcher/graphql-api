@@ -2,7 +2,25 @@
 // https://neo4j.com/docs/cypher-manual/current/deprecations-additions-removals-compatibility/#cypher-deprecations-additions-removals-4.4
 
 import { Driver } from "neo4j-driver";
-import { createConstraintQuery } from "./queries.js";
+
+const CONSTRAINT_LABELS = {
+    Blob: "Blob",
+    Tree: "Tree",
+    Commit: "Commit",
+} as const;
+
+const createConstraintQuery = (label: string) => {
+    const safeLabel =
+        CONSTRAINT_LABELS[label as keyof typeof CONSTRAINT_LABELS];
+    if (!safeLabel) {
+        throw new Error("Invalid constraint label");
+    }
+    return `
+CREATE CONSTRAINT ${safeLabel.toLowerCase()}_hash_unique IF NOT EXISTS
+FOR (n:${safeLabel})
+REQUIRE n.hash IS UNIQUE
+`;
+};
 
 async function createConstraintsIfNotExists(driver: Driver) {
     const session = driver.session();
