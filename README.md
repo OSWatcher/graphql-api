@@ -1,7 +1,7 @@
 # GraphQL-API
 
-This repository contains the API server for OSWatcher, based on GraphQL and the
-[Neo4j library](https://neo4j.com/docs/graphql-manual/current/)
+This repository contains the API server for OSWatcher, based on GraphQL and Neo4j.
+The schema is in `resources.graphql`
 
 ## Configuration
 
@@ -28,18 +28,11 @@ WINBINDEX_ENABLED=true
 WINBINDEX_DATA_URL=https://winbindex.m417z.com/data/by_filename_compressed
 WINBINDEX_SYMBOL_SERVER_URL=https://msdl.microsoft.com/download/symbols
 WINBINDEX_FETCH_TIMEOUT_MS=15000
-
-# Optional - Registry Filtering
-# Unused unless the plugin commented out in src/index.ts is re-enabled
-# (see docs/reference/access-restrictions.md)
-# Comma-separated list of sensitive registry value names to redact
-# Default: DigitalProductId,ProductId
-SENSITIVE_REGISTRY_VALUES=
 ~~~
 
 ## Resource manifests
 
-The generic queries (`resources.graphql`) only know the resource kinds described by the `(:Manifest)` nodes of the
+The API only knows the resource kinds described by the `(:Manifest)` nodes of the
 graph. To add them to a corpus that has none:
 
 ~~~

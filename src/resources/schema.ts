@@ -32,7 +32,7 @@ import { timeAxisResolvers } from "./time-axis.js";
 
 const MAX_TARGETS = 5000;
 const SEARCH_TIMEOUT_MS = 10 * 60 * 1000;
-/** Searching a whole history legitimately takes long: see resolvers.ts */
+/** Searching the whole history legitimately takes long. */
 const SEARCH_STREAM_TIMEOUT_MS = 60 * 60 * 1000;
 
 type PageArgs = { first: number; after?: string | null };
@@ -287,7 +287,8 @@ export function createResourceSchema(driver: Driver): GraphQLSchema {
             },
             Subscription: {
                 searchNamesStream: {
-                    // Returns the search itself: see searchStream
+                    // Returns the search itself, not a generator around it, so that
+                    // a client leaving reaches its return() and cancels it
                     subscribe: async (
                         _: unknown,
                         { input }: { input: SearchNamesInput },

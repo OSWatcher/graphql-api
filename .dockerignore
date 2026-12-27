@@ -2,10 +2,8 @@
 *
 # except
 !src/
-!gentypes.js
 !package-lock.json
 !package.json
 !tsconfig.json
 !resources.graphql
-!type-defs.graphql
 !jest.config.ts

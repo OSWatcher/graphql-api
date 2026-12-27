@@ -72,6 +72,5 @@ When adding new documentation:
 
 ## Additional Resources
 
-- [Neo4j GraphQL Documentation](https://neo4j.com/docs/graphql-manual/current/)
 - [Apollo Server Documentation](https://www.apollographql.com/docs/apollo-server/)
 - [Divio Documentation System](https://documentation.divio.com/)

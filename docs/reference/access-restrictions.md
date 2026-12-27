@@ -4,247 +4,8 @@ This document catalogs all access control and data filtering mechanisms implemen
 
 ## Overview
 
-The API implements multiple layers of access control to protect sensitive data and prevent abuse:
-
-1. **Windows Registry Value Filtering** - Redacts sensitive product keys and identifiers from responses
-
-## 1. Windows Registry Value Filtering
-
-> **Status: disabled by default (2026-08-11).** The Apollo Server plugin
-> that invokes `filterSensitiveRegistryValues` is commented out in
-> `src/index.ts` for the open-source release, so registry values are
-> returned unredacted. Uncomment the plugin block (and the import above
-> it) to restore this filtering. The rest of this section describes the
-> mechanism as designed, not current runtime behavior.
-
-> **The generic queries (`resources.graphql`) are not covered**, even with the
-> plugin enabled: the filter recognizes the shape of the typed responses, and
-> `node`, `resolve` and `history` return a value without its name.
-
-### Purpose
-
-Protects Windows registry data by redacting sensitive product keys and license identifiers (e.g., `ProductId`) from all responses, regardless of authentication status.
-
-### Scope
-
-- **Applies to:** All GraphQL responses containing Windows registry values
-- **Enforced at:** Response time (after query execution, before sending to client)
-- **Implementation:** Apollo Server plugin with `willSendResponse` hook
-
-### Behavior Summary
-
-| Value Type       | Result        |
-|-------------------|---------------|
-| Sensitive value    | `[REDACTED]`  |
-| Non-sensitive value | Actual value  |
-
-### Implementation
-
-**Files:**
-- `src/registry-response-filter.ts` - Filtering logic
-- `src/registry-filter-config.ts` - Configuration and sensitive value list
-
-**Function:** `filterSensitiveRegistryValues(responseData)`
-
-**Hook Location:** `src/index.ts` Apollo Server plugin
-
-```typescript
-{
-  async requestDidStart() {
-    return {
-      async willSendResponse({ response }: any) {
-        if (response?.body?.kind === 'single' && response.body.singleResult?.data) {
-          try {
-            filterSensitiveRegistryValues(response.body.singleResult.data);
-          } catch (error) {
-            console.error('Registry filter error:', error);
-            // Fail-open: don't break API if filtering fails
-          }
-        }
-      }
-    };
-  }
-}
-```
-
-### Configuration
-
-**Environment Variable:** `SENSITIVE_REGISTRY_VALUES`
-
-**Default Values:**
-- `DigitalProductId`
-- `DigitalProductId4`
-- `ProductId`
-
-**Custom Configuration:**
-```bash
-# Override defaults with comma-separated list
-SENSITIVE_REGISTRY_VALUES=DigitalProductId,ProductId,MyCustomKey
-```
-
-**Empty Configuration:**
-```bash
-# Disable filtering (use defaults)
-SENSITIVE_REGISTRY_VALUES=
-
-# Or omit the variable entirely
-```
-
-### Filtering Logic
-
-The filter recursively traverses the response object and handles two response patterns:
-
-#### Pattern 1: Connection-Style Responses
-
-**GraphQL Query:**
-```graphql
-query {
-  winRegKey(hash: "abc123") {
-    child_valuesConnection {
-      edges {
-        node {
-          value  # ← Will be redacted if sensitive
-        }
-        properties {
-          name  # ← Used to check if sensitive
-        }
-      }
-    }
-  }
-}
-```
-
-**Detection Logic:**
-```typescript
-if (obj.node && obj.properties?.name) {
-  if (isSensitiveValueName(obj.properties.name) && obj.node.value !== undefined) {
-    obj.node.value = REDACTED_VALUE;  // "[REDACTED]"
-  }
-}
-```
-
-#### Pattern 2: Diff-Style Responses
-
-**GraphQL Query:**
-```graphql
-query {
-  diffNodesAt(commit1: "abc", commit2: "def", path: "/") {
-    items {
-      type  # e.g., "WinRegValue"
-      path  # e.g., "/HKLM/Software/Microsoft/Windows/CurrentVersion/ProductId"
-      old_props {
-        properties {
-          value  # ← Will be redacted if sensitive
-        }
-      }
-      new_props {
-        properties {
-          value  # ← Will be redacted if sensitive
-        }
-      }
-    }
-  }
-}
-```
-
-**Detection Logic:**
-```typescript
-if (obj.type === 'WinRegValue' && obj.path) {
-  const pathParts = obj.path.split('/').filter(Boolean);
-  const valueName = pathParts[pathParts.length - 1];  // Extract last path component
-
-  if (isSensitiveValueName(valueName)) {
-    if (obj.old_props?.properties?.value !== undefined) {
-      obj.old_props.properties.value = REDACTED_VALUE;
-    }
-    if (obj.new_props?.properties?.value !== undefined) {
-      obj.new_props.properties.value = REDACTED_VALUE;
-    }
-  }
-}
-```
-
-### Matching Rules
-
-**Case-Insensitive:** Registry value names are matched case-insensitively
-```typescript
-// All match "DigitalProductId"
-digitalproductid
-DIGITALPRODUCTID
-DigitalProductId
-```
-
-**Exact Match:** Full value name must match (no substring matching)
-```typescript
-// Matches
-ProductId
-
-// Does NOT match
-ProductIdBackup
-MyProductId
-```
-
-**Performance:** O(1) lookup using pre-computed `Set` of lowercase names
-
-### Redaction Format
-
-**Original Response:**
-```json
-{
-  "node": {
-    "value": "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
-  }
-}
-```
-
-**Filtered Response:**
-```json
-{
-  "node": {
-    "value": "[REDACTED]"
-  }
-}
-```
-
-### Error Handling
-
-**Fail-Open Approach:** If filtering encounters an error, the API still returns the response
-
-```typescript
-try {
-  filterSensitiveRegistryValues(response.body.singleResult.data);
-} catch (error) {
-  console.error('Registry filter error:', error);
-  // Fail-open: don't break API if filtering fails
-}
-```
-
-**Rationale:**
-- Prevents API downtime due to filtering bugs
-- Logs errors for debugging
-- Trade-off: Potential temporary data leak vs. service availability
-
-### Testing Filtering
-
-**Check if filtering is active:**
-```graphql
-query {
-  winRegKey(hash: "your-registry-hash") {
-    child_valuesConnection {
-      edges {
-        node {
-          value
-        }
-        properties {
-          name
-        }
-      }
-    }
-  }
-}
-```
-
-Look for values with `name: "ProductId"` or `name: "DigitalProductId"`. The `value` field should show `"[REDACTED]"`.
+The API is public and read-only, and every stored value is readable. What it restricts is
+abuse: see the [summary table](#summary-table).
 
 ---
 
@@ -256,9 +17,9 @@ When implementing new access restrictions, follow these established patterns:
 
 | Layer | Use Case | Example |
 |-------|----------|---------|
-| **GraphQL Schema** | Prevent queries entirely | `@mutation(operations: [])` to disable mutations |
+| **GraphQL Schema** | Prevent queries entirely | There is no mutation |
 | **Resolver Level** | Context-based access control | Check `jwt.permissions` in custom resolvers |
-| **Response Filter** | Data redaction/masking | Registry value filtering |
+| **Resolver Level** | Data redaction/masking | `Catalog.props`, which every returned property goes through |
 | **REST Endpoint** | Resource-level authorization | Per-resource checks before serving a download |
 
 ### 2. Fail-Safe Principle
@@ -414,11 +175,10 @@ When adding new restrictions:
 
 | Restriction | Type | Scope | Fail-Safe | Configurable | Status |
 |------------|------|-------|-----------|--------------|--------|
-| Registry Value Filtering (Sensitive) | Response Filter | All GraphQL responses | Allow (fail-open) | `SENSITIVE_REGISTRY_VALUES` | Disabled by default (commented out) |
 | Query Complexity | GraphQL Validation | All GraphQL queries | Block (error) | Hardcoded (100 fields) | Active |
 | Rate Limiting | Middleware | All endpoints | Block (429) | Hardcoded (100/min) | Active |
-| Result Set Limits | GraphQL Schema | All paginated queries | Limit to 5000 | `@limit` directive | Active |
-| Mutations | GraphQL Schema | Write operations | Block (disabled) | `@mutation(operations: [])` | Active |
+| Result Set Limits | GraphQL Schema | All paginated queries | Block (error) over 5000 | Hardcoded (`src/resources/page.ts`) | Active |
+| Mutations | GraphQL Schema | Write operations | Block (none exists) | None | Active |
 | CORS | Middleware | All endpoints | Allow any origin | None | Open by design (no credentials are ever sent) |
 
 ---
@@ -438,3 +198,4 @@ When adding new restrictions:
 | 2026-08-11 | Removed auth-gated feature restrictions (registry value hiding, recursive diff block, HISTORY_WITH_UPDATES block, date-based diff limit) ahead of open-source release — these gated features purely on JWT presence with no technical or legal basis, unlike blob download authorization and sensitive-value redaction, which remain | Claude Code |
 | 2026-08-11 | Disabled (commented out, not deleted) blob download authorization and sensitive registry value redaction by default — self-hosted OSS deployments get full functionality out of the box; both can be re-enabled by uncommenting the marked blocks in `src/rest-routes.ts` and `src/index.ts` | Claude Code |
 | 2026-09-08 | Removed blob download authorization entirely (`src/blob-authorization.ts`, `CHECK_BLOB_RESTRICTED_QUERY`, `RESTRICTED_BRANCH_NAME`, and the commented-out enforcement block). It gated only Windows binaries, which are not in the public corpus; git history keeps the implementation. Sensitive registry value redaction is unaffected. | Claude Code |
+| 2026-12-27 | Removed sensitive registry value redaction with the typed schema whose responses it recognized. It had been disabled since 2026-08-11; git history keeps the implementation. | Claude Code |

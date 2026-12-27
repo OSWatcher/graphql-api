@@ -56,12 +56,12 @@ WHERE last(rels).name = "SOFTWARE"
 **:HAS_CHILD_TREE**
 - From: Tree
 - To: Tree (subdirectory)
-- Properties: `HasFilenameRel { name: String }`
+- Properties: `name: String`
 
 **:HAS_CHILD_BLOB**
 - From: Tree
 - To: Blob (file)
-- Properties: `HasFilenameRel { name: String }`
+- Properties: `name: String`
 
 ### Path Resolution Example
 
@@ -121,7 +121,7 @@ RETURN '/' + apoc.text.join([rel IN rels | rel.name], '/') AS full_path
 **:HAS_CHILD**
 - From: WinRegKey
 - To: WinRegKey or WinRegValue
-- Properties: `HasFilenameRel { name: String }`
+- Properties: `name: String`
 
 ### Registry Path Format
 
@@ -188,17 +188,17 @@ WHERE hive.name = "SOFTWARE"  // ❌ WRONG - Blob has no .name property!
 **:HAS_SYMBOL**
 - From: Blob
 - To: Symbol
-- Properties: `HasNameRel { name: String }`
+- Properties: `name: String`
 
 **:HAS_STRUCT**
 - From: Blob
 - To: Struct
-- Properties: `HasNameRel { name: String }`
+- Properties: `name: String`
 
 **:HAS_FIELD**
 - From: Struct
 - To: StructField
-- Properties: `HasNameRel { name: String }`
+- Properties: `name: String`
 
 ---
 
@@ -294,45 +294,18 @@ See [Query Optimization](../explanation/query-optimization.md) for details.
 
 ---
 
-## Schema Enforcement
+## Labels in Queries
 
-### Type-Safe Label Mapping
-
-When building dynamic queries, use whitelisted labels to prevent injection:
-
-```typescript
-const LABEL_MAP: Record<string, string> = {
-    Tree: "Tree",
-    Blob: "Blob",
-    WinRegKey: "WinRegKey",
-    Struct: "Struct",
-};
-
-// ✅ Safe
-const safeLabel = LABEL_MAP[userInput];
-if (!safeLabel) throw new Error("Invalid label type");
-```
-
-### Relationship Property Schema
-
-All filename/name relationships use these interfaces:
-
-```graphql
-type HasFilenameRel @relationshipProperties {
-    name: String!
-}
-
-type HasNameRel @relationshipProperties {
-    name: String!
-}
-```
+Which labels and relationship types exist is described by the `(:Manifest)` nodes. A query is
+only built from what `Catalog` (`src/resources/manifest.ts`) returns; everything a client sends
+is a bound parameter.
 
 ---
 
 ## Key Takeaways
 
 1. **Blobs, Trees, WinRegKeys, Symbols, Structs have NO `name` property**
-2. **Names are stored in relationship properties** (`HasFilenameRel.name`, `HasNameRel.name`)
+2. **Names are stored in relationship properties** (`name`)
 3. **Use `last(rels).name`** to get the filename of a blob/tree
 4. **Build paths from relationships**, not from node properties
 5. **Use CALL {} subqueries** when combining multiple variable-length traversals
@@ -342,7 +315,7 @@ type HasNameRel @relationshipProperties {
 ## Related Documentation
 
 - [Query Optimization](../explanation/query-optimization.md) - CALL {} subquery pattern
-- [GraphQL Schema](../../type-defs.graphql) - Full type definitions
+- [GraphQL Schema](../../resources.graphql) - Full type definitions
 - [CLAUDE.md](../../CLAUDE.md) - Development patterns
 
 ## Additional Resources

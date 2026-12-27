@@ -15,7 +15,7 @@ const compat = new FlatCompat({
 module.exports = [
     // Global ignores - must be first
     {
-        ignores: ["node_modules/**", "dist/**", "src/ogm-types.ts"],
+        ignores: ["node_modules/**", "dist/**"],
     },
     
     // Main configuration

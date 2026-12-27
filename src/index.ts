@@ -1,23 +1,12 @@
-import { Neo4jGraphQL } from "@neo4j/graphql";
-import pkg from "@neo4j/graphql-ogm";
-const { OGM } = pkg;
 import { ApolloServer } from "@apollo/server";
-import { mergeSchemas } from "@graphql-tools/schema";
 import { ApolloServerPluginDrainHttpServer } from "@apollo/server/plugin/drainHttpServer";
-import { readFileSync } from "fs";
 import neo4j from "neo4j-driver";
 import * as dotenv from "dotenv";
 import { cleanEnv, str, url, bool, num } from "envalid";
 import { createConstraintsIfNotExists } from "./constraints.js";
-import { resolvers, typedCommitFields } from "./resolvers.js";
 import { createResourceSchema } from "./resources/schema.js";
 import { createRestRouter } from "./rest-routes.js";
 import { createRateLimit, getClientIp, TRUSTED_PROXIES } from "./rate-limit.js";
-// Sensitive registry value redaction (ProductId, DigitalProductId, etc.) is
-// disabled by default for the open-source release -- see the commented-out
-// plugin block below and docs/reference/access-restrictions.md. Uncomment
-// to re-enable.
-// import { filterSensitiveRegistryValues } from "./registry-response-filter.js";
 import express, { Request } from "express";
 import { expressMiddleware } from "@as-integrations/express5";
 // The API is public, read-only and unauthenticated: no cookies, no
@@ -59,10 +48,6 @@ const env = cleanEnv(process.env, {
         default: "development",
         desc: "Node environment",
     }),
-    SENSITIVE_REGISTRY_VALUES: str({
-        default: "",
-        desc: "Comma-separated list of sensitive registry value names to redact",
-    }),
     // Winbindex fast path for Windows PE blob downloads -- see
     // docs/reference/winbindex-source.md
     WINBINDEX_ENABLED: bool({
@@ -96,32 +81,11 @@ const driver = neo4j.driver(
 console.log("Ensure Neo4j constraints are effective");
 await createConstraintsIfNotExists(driver);
 
-// we must convert the file Buffer to a UTF-8 string
-const typeDefs = readFileSync("./type-defs.graphql").toString("utf-8");
-
-// OGM instance
-const ogm = new OGM({ typeDefs, driver });
-await ogm.init();
-
 const formatError = createErrorFormatter(env.NODE_ENV === "production");
 
 async function main() {
     try {
-        const instanciatedResolvers = resolvers(driver, ogm);
-        const neoSchema = new Neo4jGraphQL({
-            typeDefs,
-            driver,
-            resolvers: instanciatedResolvers,
-        });
-
-        // The typed queries, and the generic ones (both with subscriptions)
-        const schema = mergeSchemas({
-            schemas: [
-                await neoSchema.getSchema(),
-                createResourceSchema(driver),
-            ],
-            resolvers: typedCommitFields(driver),
-        });
+        const schema = createResourceSchema(driver);
 
         // Create Express app and HTTP server
         const app = express();
@@ -191,35 +155,6 @@ async function main() {
         const server = new ApolloServer({
             schema,
             plugins: [
-                // Sensitive registry value redaction (ProductId, etc.) is
-                // disabled by default for the open-source release. Uncomment
-                // this plugin (and the import above) to re-enable it -- see
-                // docs/reference/access-restrictions.md.
-                //
-                // {
-                //     async requestDidStart() {
-                //         return {
-                //             async willSendResponse({ response }: any) {
-                //                 if (
-                //                     response?.body?.kind === "single" &&
-                //                     response.body.singleResult?.data
-                //                 ) {
-                //                     try {
-                //                         filterSensitiveRegistryValues(
-                //                             response.body.singleResult.data,
-                //                         );
-                //                     } catch (error) {
-                //                         console.error(
-                //                             "Registry filter error:",
-                //                             error,
-                //                         );
-                //                         // Fail-open: don't break API if filtering fails
-                //                     }
-                //                 }
-                //             },
-                //         };
-                //     },
-                // },
                 ApolloServerPluginDrainHttpServer({ httpServer }),
                 {
                     async serverWillStart() {
