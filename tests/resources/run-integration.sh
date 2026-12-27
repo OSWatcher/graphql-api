@@ -9,7 +9,7 @@ export TEST_FIXTURE=${TEST_FIXTURE:-$PWD/../oswatcher/fixtures/tiny-corpus.cyphe
 
 container=$(docker run -d --rm -p "127.0.0.1:$port:7687" -e NEO4J_AUTH=none \
     -v "$jar:/plugins/oswatcher-procedures.jar:ro" neo4j:5.26)
-trap 'docker rm -f "$container" >/dev/null' EXIT
+trap 'docker rm -fv "$container" >/dev/null' EXIT
 until docker exec "$container" cypher-shell "RETURN 1" >/dev/null 2>&1; do sleep 1; done
 
 TEST_NEO4J_URI="bolt://localhost:$port" npm test -- tests/resources/integration.test.ts
