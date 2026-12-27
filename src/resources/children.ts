@@ -126,11 +126,11 @@ RETURN count(*) AS count`,
     return total;
 }
 
-/** Kinds of the tree of a commit that something can be attached to */
+/** The resources that can be attached to the tree of a commit */
 export const sourceEntryPoints = (catalog: Catalog): Edge[] =>
     catalog
         .below([catalog.root.to])
-        .kinds.flatMap((kind) => catalog.entryPoints(kind));
+        .kinds.flatMap((kind) => catalog.collections(kind));
 
 /** Where the resources of a commit are, by path. */
 export async function listResources(

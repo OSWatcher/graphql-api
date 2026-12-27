@@ -30,7 +30,7 @@ export function projection(catalog: Catalog, kind: string): string {
     const has = (rels: string) => `EXISTS { (c)-[:${rels}]->() }`;
     const inner = relTypes(catalog.inner(kind));
     const entries = catalog
-        .entryPoints(kind)
+        .collections(kind)
         .map(({ rel }) => `CASE WHEN ${has(rel)} THEN '${rel}' END`);
     return `{
         hash: c.hash,

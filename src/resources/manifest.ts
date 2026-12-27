@@ -64,9 +64,10 @@ export function parseManifest(json: string): Manifest {
         if (!Object.hasOwn(kinds, to)) {
             throw new Error(`${edge}: unknown kind ${to}`);
         }
-        if (entryPoint !== !!display || entryPoint !== !!title) {
+        // An entry point without them is an attribute of the node (a MIME type)
+        if (!!display !== !!title || (display && !entryPoint)) {
             throw new Error(
-                `${edge}: entry points, and only them, have a display and a title`,
+                `${edge}: only an entry point has a display and a title, and it has both or none`,
             );
         }
     }
@@ -141,6 +142,11 @@ export class Catalog {
         return this.entries.filter(
             (e) => e.from === kind && (!rel || e.rel === rel),
         );
+    }
+
+    /** The entry points to browse. The others are attributes of the node. */
+    collections(kind: string): Edge[] {
+        return this.entryPoints(kind).filter((edge) => edge.display);
     }
 
     /** The given kinds, and all that is below them in their manifest. */

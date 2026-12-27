@@ -4,6 +4,7 @@ import {
     catalogLoader,
     parseManifest,
 } from "../../src/resources/manifest.js";
+import { sourceEntryPoints } from "../../src/resources/children.js";
 import { projection } from "../../src/resources/nodes.js";
 import { searchQuery } from "../../src/resources/search.js";
 import { diffParams } from "../../src/resources/diff.js";
@@ -37,8 +38,8 @@ describe("parseManifest", () => {
         ["Cypher in the name", { ...TOY, name: "x' OR true" }],
         ["an unknown target", { ...TOY, edges: [{ ...edge, to: "Nope" }] }],
         [
-            "an entry point without display",
-            { ...TOY, edges: [{ from: "File", rel: "R", to: "Box" }] },
+            "an entry point with a display but no title",
+            { ...TOY, edges: [{ ...edge, title: undefined }] },
         ],
         [
             "a display on another edge",
@@ -86,6 +87,21 @@ describe("Catalog", () => {
         for (const rel of ["IN_BOX", "ROOT", "BOX|TAG"]) {
             expect(() => catalog.entryRel(rel)).toThrow("Unknown entry point");
         }
+    });
+
+    it("does not offer the attributes of a node as something to browse", () => {
+        const { from, rel, to } = TOY.edges[1];
+        const withAttribute = buildCatalog([
+            json(FILES),
+            json({ ...TOY, edges: [TOY.edges[0], { from, rel, to }] }),
+        ]);
+        expect(withAttribute.manifests).toHaveLength(2);
+        expect(
+            sourceEntryPoints(withAttribute).map((edge) => edge.rel),
+        ).toEqual(["BOX"]);
+        expect(projection(withAttribute, "File")).not.toContain("TAG");
+        // But a selector can lead to it
+        expect(withAttribute.entryRel("TAG")).toBe("TAG");
     });
 
     it("only shows the declared properties", () => {
