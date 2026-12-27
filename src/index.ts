@@ -3,7 +3,6 @@ import { ApolloServerPluginDrainHttpServer } from "@apollo/server/plugin/drainHt
 import neo4j from "neo4j-driver";
 import * as dotenv from "dotenv";
 import { cleanEnv, str, url, bool, num } from "envalid";
-import { createConstraintsIfNotExists } from "./constraints.js";
 import { createResourceSchema } from "./resources/schema.js";
 import { createRestRouter } from "./rest-routes.js";
 import { createRateLimit, getClientIp, TRUSTED_PROXIES } from "./rate-limit.js";
@@ -76,10 +75,6 @@ const driver = neo4j.driver(
         disableLosslessIntegers: true, // Auto-convert Neo4j Integers to JS numbers
     },
 );
-
-// ensure Neo4j constraints are applied
-console.log("Ensure Neo4j constraints are effective");
-await createConstraintsIfNotExists(driver);
 
 const formatError = createErrorFormatter(env.NODE_ENV === "production");
 

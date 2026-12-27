@@ -46,7 +46,7 @@ This is a GraphQL API server for OSWatcher that uses Neo4j as the database and p
 #### Entry Point (`src/index.ts`)
 The main server file that orchestrates all components:
 - Validates environment variables with `envalid`
-- Initializes Neo4j driver and applies constraints via `src/constraints.ts`
+- Initializes Neo4j driver
 - Creates dual HTTP/WebSocket server on port 4000
 - Sets up three endpoints:
   - `/graphql` - GraphQL API with WebSocket subscriptions
@@ -77,7 +77,7 @@ The main server file that orchestrates all components:
   every miss or failure (including a hash mismatch) falls back to MinIO unchanged. See `docs/reference/winbindex-source.md`.
 
 ### Database Integration
-- Neo4j constraints are applied on startup via `src/constraints.ts`
+- The constraints, which are the indexes on `hash`, are created by neogit when it stores a manifest: the API only reads
 - Session-per-transaction pattern with `executeRead`/`executeWrite` for safe concurrent operations
 - `src/lib/run-queries.ts` has the helpers: one read transaction, or parallel queries that can be cancelled
 
