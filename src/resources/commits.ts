@@ -185,3 +185,68 @@ export async function columnsOf(
     // Two refs can be the same commit
     return [...new Map(listed.map((c) => [c.hash, c])).values()];
 }
+
+/**
+ * The branch of each commit. Most commits are in several, as a branch of updates continues the
+ * main one: they belong to the branch with the fewest commits of its own, which is the main one.
+ */
+export function branchOfCommits(
+    branches: { name: string; head: string }[],
+    previous: Map<string, string | null>,
+): Map<string, string> {
+    const uses = new Map<string, number>();
+    const paths = branches.map(({ name, head }) => {
+        const path: string[] = [];
+        for (
+            let hash: string | null | undefined = head;
+            hash;
+            hash = previous.get(hash)
+        ) {
+            path.push(hash);
+            uses.set(hash, (uses.get(hash) ?? 0) + 1);
+        }
+        return { name, path };
+    });
+    const own = new Map(
+        paths.map(({ name, path }) => [
+            name,
+            path.filter((hash) => uses.get(hash) === 1).length,
+        ]),
+    );
+    paths.sort(
+        (a, b) =>
+            own.get(a.name)! - own.get(b.name)! ||
+            b.path.length - a.path.length,
+    );
+    const owners = new Map<string, string>();
+    for (const { name, path } of paths) {
+        for (const hash of path) {
+            if (!owners.has(hash)) owners.set(hash, name);
+        }
+    }
+    return owners;
+}
+
+/** Every commit, and the branch it belongs to. */
+export async function commitGraph(tx: ManagedTransaction): Promise<{
+    commits: Map<string, CommitInfo>;
+    owners: Map<string, string>;
+}> {
+    const { records } = await tx.run(`
+MATCH (c:Commit)
+OPTIONAL MATCH (c)-[:HAS_PREVIOUS]->(p:Commit)
+RETURN properties(c) AS commit, p.hash AS previous,
+       [(b:Branch)-[:TRACKS_COMMIT]->(c) | b.name] AS branches`);
+    const commits = new Map<string, CommitInfo>();
+    const previous = new Map<string, string | null>();
+    const branches: { name: string; head: string }[] = [];
+    for (const record of records) {
+        const commit = toCommit(record.get("commit"));
+        commits.set(commit.hash, commit);
+        previous.set(commit.hash, record.get("previous"));
+        for (const name of record.get("branches")) {
+            branches.push({ name, head: commit.hash });
+        }
+    }
+    return { commits, owners: branchOfCommits(branches, previous) };
+}

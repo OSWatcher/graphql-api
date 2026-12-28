@@ -715,7 +715,7 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
 
         describe("references", () => {
             const FIELDS =
-                "names prop value title targetKind commitCount current first { selector commit { name } } last { commit { name } }";
+                "names prop value title targetKind commitCount current branch first { selector commit { name } } last { commit { name } }";
             const references = async (of: string) =>
                 (await query(`{ references(of: {${of}}) { ${FIELDS} } }`))
                     .references;
@@ -733,6 +733,7 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
                         commitCount: 3,
                         // The last commit of the updates has it
                         current: true,
+                        branch: "tiny-1.0",
                         first: {
                             selector: "/etc/hostname::HAS_TOY_ADVICE/partial",
                             commit: { name: "KB-0001" },
@@ -754,6 +755,27 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
                     current: false,
                     first: { commit: { name: "KB-0001" } },
                     last: { commit: { name: "KB-0001" } },
+                });
+            });
+
+            it("of every version of an item", async () => {
+                const { matrix } = await query(
+                    `{ matrix(rows: [{selector: "/etc/app.ini::HAS_TOY_FLAGS/flags"}, {selector: "/etc/nope"}], ${UPDATES}) { rows { cells { state references { title value } } } } }`,
+                );
+                const none = { state: "FOUND", references: [] };
+                const about = (value: string) => ({
+                    state: "FOUND",
+                    references: [{ title: "Advised against", value }],
+                });
+                expect(matrix.rows[0].cells).toEqual([
+                    about("partial"),
+                    about("full"),
+                    none,
+                    none,
+                ]);
+                expect(matrix.rows[1].cells[0]).toEqual({
+                    state: "ABSENT",
+                    references: null,
                 });
             });
 

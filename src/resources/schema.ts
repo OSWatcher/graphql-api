@@ -255,8 +255,17 @@ export function createResourceSchema(driver: Driver): GraphQLSchema {
                 matrix: (_: unknown, args: PageArgs & MatrixArgs) => {
                     const page = new OffsetPage(args.first, args.after);
                     return inGraph((tx, catalog) =>
-                        matrixPage(tx, catalog, args, page, (refs) =>
-                            inGraph((tx) => fetchNodes(tx, catalog, refs)),
+                        matrixPage(
+                            tx,
+                            catalog,
+                            args,
+                            page,
+                            (refs) =>
+                                inGraph((tx) => fetchNodes(tx, catalog, refs)),
+                            (refs) =>
+                                inGraph((tx) =>
+                                    referencesOf(tx, catalog, refs),
+                                ),
                         ),
                     );
                 },

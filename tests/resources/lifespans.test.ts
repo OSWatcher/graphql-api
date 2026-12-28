@@ -1,6 +1,6 @@
 import { expect, it } from "@jest/globals";
-import type { CommitInfo } from "../../src/resources/commits.js";
-import { branchOfCommits, livesOf } from "../../src/resources/lifespans.js";
+import { branchOfCommits, CommitInfo } from "../../src/resources/commits.js";
+import { livesOf } from "../../src/resources/lifespans.js";
 
 it("gives a commit to the main branch, not to the updates that continue it", () => {
     // main: a <- b <- c. updates: a <- x <- y

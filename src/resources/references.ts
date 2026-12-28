@@ -1,5 +1,5 @@
 import neo4j, { ManagedTransaction } from "neo4j-driver";
-import { CommitInfo, toCommit } from "./commits.js";
+import { commitGraph, CommitInfo, toCommit } from "./commits.js";
 import { Catalog, Edge } from "./manifest.js";
 import { Ref, relTypes } from "./nodes.js";
 import type { Occurrence } from "./provenance.js";
@@ -19,10 +19,14 @@ export type Reference = {
     last: Occurrence;
     commitCount: number;
     current: boolean;
+    branch: string;
 };
 
 /** A property with a value that something may refer to */
-type Mention = Omit<Reference, "first" | "last" | "commitCount" | "current"> & {
+type Mention = Pick<
+    Reference,
+    "names" | "kind" | "prop" | "value" | "title" | "targetKind"
+> & {
     targetProp: string;
 };
 
@@ -170,13 +174,17 @@ export async function referencesOf(
             await livesOf(tx, catalog, targetKind, targetProp, values),
         );
     }
+    if (wanted.size === 0) return refs.map(() => []);
+    const { owners } = await commitGraph(tx);
     return refs.map(({ kind, hash }) =>
         (byKind.get(kind)!.get(hash) ?? [])
             .flatMap(({ targetProp, ...mention }) => {
                 const life = lives
                     .get(`${mention.targetKind} ${targetProp}`)!
                     .get(mention.value);
-                return life ? { ...mention, ...life } : [];
+                if (!life) return [];
+                const branch = owners.get(life.first.commit.hash) ?? "";
+                return { ...mention, ...life, branch };
             })
             .sort((a, b) => compareDates(a.first.commit, b.first.commit)),
     );

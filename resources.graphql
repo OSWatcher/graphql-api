@@ -483,12 +483,14 @@ type MatrixRow {
     constant: Boolean!
 }
 
-"`kind`, `hash` and `props` are null unless it is FOUND"
+"The rest is null unless it is FOUND"
 type MatrixCell {
     state: ResolutionState!
     kind: String
     hash: String
     props: JSON
+    "See the query `references`. For pages with at most 1000 different nodes"
+    references: [Reference!]
 }
 
 type CommitCensus {
@@ -557,6 +559,8 @@ type Reference {
     targetKind: String!
     "The first place of such a node, by date of the commit"
     first: Occurrence!
+    "The branch of this first commit"
+    branch: String!
     last: Occurrence!
     commitCount: Int!
     "Whether the last commit of a branch still has one"

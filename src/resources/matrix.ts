@@ -4,6 +4,7 @@ import { badInput } from "./errors.js";
 import { Catalog, Edge } from "./manifest.js";
 import { NodeVersion, Ref, relTypes, Resolved, resolveAll } from "./nodes.js";
 import { OffsetPage } from "./page.js";
+import { Reference } from "./references.js";
 import { formatSelector, parseSelector, Selector } from "./selector.js";
 
 /** Rows × commits: what one request may hold in memory */
@@ -308,13 +309,20 @@ async function buildMatrix(
     };
 }
 
-/** @param load Reads the props of the page, when a client asks for them */
+/** The references of a node are looked for in many commits */
+const MAX_REFERRED_NODES = 1000;
+
+/**
+ * @param load Reads the props of the page, when a client asks for them
+ * @param refer Finds the references of its nodes, likewise
+ */
 export async function matrixPage(
     tx: ManagedTransaction,
     catalog: Catalog,
     args: MatrixArgs,
     page: OffsetPage,
     load: (refs: Ref[]) => Promise<(NodeVersion | null)[]>,
+    refer: (refs: Ref[]) => Promise<Reference[][]>,
 ) {
     const { commits, lines, counted } = await buildMatrix(tx, catalog, args);
     const rows = lines.map((line) => ({
@@ -339,6 +347,20 @@ export async function matrixPage(
         );
         return (await loaded).get(`${kind} ${hash}`)!.props;
     };
+    let referred: Promise<Map<string, Reference[]>> | undefined;
+    const referencesOf = async ({ kind, hash }: Ref) => {
+        const nodes = new Map(
+            shown.flat().map((ref) => [`${ref?.kind} ${ref?.hash}`, ref]),
+        );
+        const keys = [...nodes.keys()].filter((key) => nodes.get(key));
+        if (keys.length > MAX_REFERRED_NODES) {
+            throw badInput("Too many nodes to ask for their references");
+        }
+        referred ??= refer(keys.map((key) => nodes.get(key)!)).then(
+            (found) => new Map(found.map((list, i) => [keys[i], list])),
+        );
+        return (await referred).get(`${kind} ${hash}`)!;
+    };
     const at = (column: number | null) =>
         column === null ? null : commits[column];
 
@@ -356,7 +378,12 @@ export async function matrixPage(
             constant: row.sets.STABLE,
             cells: row.cells.map(({ state }, column) => {
                 const node = shown[i][column];
-                return { state, ...node, props: node && (() => propsOf(node)) };
+                return {
+                    state,
+                    ...node,
+                    props: node && (() => propsOf(node)),
+                    references: node && (() => referencesOf(node)),
+                };
             }),
         })),
         next,

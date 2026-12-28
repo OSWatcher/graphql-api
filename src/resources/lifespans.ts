@@ -1,5 +1,5 @@
 import neo4j, { ManagedTransaction } from "neo4j-driver";
-import { CommitInfo, toCommit } from "./commits.js";
+import { CommitInfo, commitGraph } from "./commits.js";
 import { badInput } from "./errors.js";
 import { Catalog } from "./manifest.js";
 import { fetchNodes, NodeVersion } from "./nodes.js";
@@ -25,47 +25,6 @@ export type Life = {
     last: CommitInfo;
     commitCount: number;
 };
-
-/**
- * The branch of each commit. Most commits are in several, as a branch of updates continues the
- * main one: they belong to the branch with the fewest commits of its own, which is the main one.
- */
-export function branchOfCommits(
-    branches: { name: string; head: string }[],
-    previous: Map<string, string | null>,
-): Map<string, string> {
-    const uses = new Map<string, number>();
-    const paths = branches.map(({ name, head }) => {
-        const path: string[] = [];
-        for (
-            let hash: string | null | undefined = head;
-            hash;
-            hash = previous.get(hash)
-        ) {
-            path.push(hash);
-            uses.set(hash, (uses.get(hash) ?? 0) + 1);
-        }
-        return { name, path };
-    });
-    const own = new Map(
-        paths.map(({ name, path }) => [
-            name,
-            path.filter((hash) => uses.get(hash) === 1).length,
-        ]),
-    );
-    paths.sort(
-        (a, b) =>
-            own.get(a.name)! - own.get(b.name)! ||
-            b.path.length - a.path.length,
-    );
-    const owners = new Map<string, string>();
-    for (const { name, path } of paths) {
-        for (const hash of path) {
-            if (!owners.has(hash)) owners.set(hash, name);
-        }
-    }
-    return owners;
-}
 
 /** One life per node and branch: by branch, then by date, then by path. */
 export function livesOf(
@@ -138,22 +97,7 @@ RETURN n.hash AS hash, c.hash AS commit, ${STEPS} AS up LIMIT $limit`,
     if (found.records.length > MAX_PLACES) {
         throw badInput("There are too many places of this kind to list them");
     }
-    const axis = await tx.run(`
-MATCH (c:Commit)
-OPTIONAL MATCH (c)-[:HAS_PREVIOUS]->(p:Commit)
-RETURN properties(c) AS commit, p.hash AS previous,
-       [(b:Branch)-[:TRACKS_COMMIT]->(c) | b.name] AS branches`);
-    const commits = new Map<string, CommitInfo>();
-    const previous = new Map<string, string | null>();
-    const branches: { name: string; head: string }[] = [];
-    for (const record of axis.records) {
-        const commit = toCommit(record.get("commit"));
-        commits.set(commit.hash, commit);
-        previous.set(commit.hash, record.get("previous"));
-        for (const name of record.get("branches")) {
-            branches.push({ name, head: commit.hash });
-        }
-    }
+    const { commits, owners } = await commitGraph(tx);
 
     // The same few paths are in most commits
     const selectors = new Map<string, string>();
@@ -170,7 +114,7 @@ RETURN properties(c) AS commit, p.hash AS previous,
             selector: selector(record.get("up")),
         })),
         commits,
-        branchOfCommits(branches, previous),
+        owners,
     );
     const { items, next } = page.of(lives.slice(page.offset));
     const refs = items.map(({ hash }) => ({ kind, hash }));
