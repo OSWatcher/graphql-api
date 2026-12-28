@@ -53,3 +53,45 @@ UNWIND [
 MATCH (b:Blob {hash: row.file}), (n:ToyFlags {hash: row.flags})
 SET b.extracted_toyflags = 1
 MERGE (b)-[:HAS_TOY_FLAGS {name: "flags"}]->(n);
+
+// Two commits: in the second one, /bin and /sbin became symlinks to usr/bin and usr/sbin, itself one to bin.
+// The hash of a symlink is the SHA-1 of its target
+CREATE (:Commit {hash: "split", name: "split", date: datetime("2024-01-01")}),
+       (:Commit {hash: "merged", name: "merged", date: datetime("2025-01-01")});
+
+UNWIND ["soft-a", "soft-b", "hard-a", "hard-b", "link", "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+        "4207f4f6ed006c9244ccd335aef0bf75c6217412", "5601d65c4628a4934569ce51a9a662d2f7f86fa4",
+        "9a5d56716d566997fa290054d161af96305aff9a"] AS hash
+MERGE (:Blob {hash: hash});
+
+UNWIND ["soft-a", "soft-b", "hard-a", "hard-b"] AS hash
+MATCH (b:Blob {hash: hash}), (n:ToyFlags {hash: split(hash, "-")[0]})
+MERGE (b)-[:HAS_TOY_FLAGS {name: "flags"}]->(n);
+
+UNWIND [
+  {commit: "split", at: "bin", files: {moved: "soft-a", same: "hard-a", linked: "soft-a", twice: "hard-a", gone: "soft-a"}},
+  {commit: "split", at: "sbin", files: {chained: "soft-a"}},
+  {commit: "split", at: "usr/bin", files: {linked: "link", twice: "soft-b", stays: "soft-a"}},
+  {commit: "split", at: "usr/sbin", files: {other: "soft-b"}},
+  {commit: "split", at: "", files: {}},
+  {commit: "merged", at: "usr/bin", files: {moved: "hard-b", same: "hard-b", linked: "hard-a", twice: "hard-b",
+    stays: "hard-a", chained: "hard-a", other: "hard-b", new: "hard-a"}},
+  {commit: "merged", at: "usr", files: {sbin: "9a5d56716d566997fa290054d161af96305aff9a"}},
+  {commit: "merged", at: "", files: {bin: "4207f4f6ed006c9244ccd335aef0bf75c6217412",
+    sbin: "5601d65c4628a4934569ce51a9a662d2f7f86fa4", empty: "da39a3ee5e6b4b0d3255bfef95601890afd80709"}}
+] AS row
+MERGE (tree:Tree {hash: row.commit + ":" + row.at})
+WITH tree, row UNWIND keys(row.files) AS name
+MATCH (b:Blob {hash: row.files[name]})
+MERGE (tree)-[:HAS_CHILD_BLOB {name: name}]->(b);
+
+UNWIND [["split", "", "bin"], ["split", "", "sbin"], ["split", "", "usr"], ["split", "usr", "usr/bin"],
+        ["split", "usr", "usr/sbin"], ["merged", "", "usr"], ["merged", "usr", "usr/bin"]] AS row
+MERGE (parent:Tree {hash: row[0] + ":" + row[1]})
+MERGE (tree:Tree {hash: row[0] + ":" + row[2]})
+MERGE (parent)-[:HAS_CHILD_TREE {name: split(row[2], "/")[-1]}]->(tree);
+
+UNWIND [["split", "/bin/moved", "suid"], ["merged", "/usr/bin/moved", "sgid"]] AS row
+MATCH (commit:Commit {hash: row[0]}), (root:Tree {hash: row[0] + ":"}), (n:PrivilegedFile {hash: row[2]})
+MERGE (commit)-[:OWNS_FILESYSTEM]->(root)
+MERGE (root)-[:HAS_PRIVILEGED_FILE {name: row[1]}]->(n);

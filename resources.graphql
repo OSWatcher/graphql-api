@@ -133,7 +133,8 @@ type Query {
 
     """
     The items that are in both commits, at the same path, with another value in each. An item that
-    gets a value, or loses it, is one of them
+    gets a value, or loses it, is one of them. A directory that is a symlink in the other commit is
+    the same path as its target: `/bin/su` and `/usr/bin/su`
     """
     censusChanges(
         of: CensusInput!
@@ -500,6 +501,7 @@ type CensusChangePage {
 }
 
 type CensusChange {
+    "In `target`"
     selector: String!
     from: String
     to: String

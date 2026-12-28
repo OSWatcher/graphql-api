@@ -1,4 +1,6 @@
+import { createHash } from "crypto";
 import neo4j, { ManagedTransaction } from "neo4j-driver";
+import { posix } from "path";
 import { ColumnArgs, CommitInfo, commitHashes, columnsOf } from "./commits.js";
 import { badInput } from "./errors.js";
 import { Catalog, Edge } from "./manifest.js";
@@ -441,6 +443,64 @@ ORDER BY names, name, top.hash SKIP $skip LIMIT $limit`,
     );
 }
 
+/** A directory of one commit that is a symlink in the other one, and where this leads */
+type Moved = { from: string; to: string };
+/** Of a commit, by path */
+type Top = { directories: Set<string>; files: Map<string, string> };
+
+const isIn = (path: string, directory: string) =>
+    path === directory || path.startsWith(`${directory}/`);
+
+/** The directory at a path, through symlinks: the hash of one is the SHA-1 of its target. */
+function follow(top: Top, path: string, hops = 0): string | null {
+    if (top.directories.has(path)) return path;
+    const hash = top.files.get(path);
+    if (!hash || hops === 8) return null;
+    const target = [...top.directories, ...top.files.keys()].find((to) =>
+        [to, posix.relative(posix.dirname(path), to) || "."].some(
+            (text) => createHash("sha1").update(text).digest("hex") === hash,
+        ),
+    );
+    return target === undefined ? null : follow(top, target, hops + 1);
+}
+
+/** Which directories are at two paths, as `/bin` before and after the merge of `/usr`? */
+async function movedDirectories(
+    tx: ManagedTransaction,
+    catalog: Catalog,
+    commits: string[],
+): Promise<Moved[]> {
+    const { root } = catalog;
+    const { kinds, edges } = catalog.below([root.to]);
+    const containers = kinds.filter((kind) => catalog.inner(kind).length > 0);
+    // shortcut: links and targets have at most two names, read more levels when
+    // a distribution moves a deeper directory
+    const { records } = await tx.run(
+        `
+UNWIND $commits AS commit
+MATCH (:Commit {hash: commit})-[:${root.rel}]->(root:${root.to})
+MATCH (root)-[up:${relTypes(edges)}*1..2]->(n)
+RETURN commit, reduce(at = '', r IN up | at + '/' + r.name) AS path, ${isOneOf("n", containers)} AS isDirectory, n.hash AS hash`,
+        { commits },
+    );
+    const tops = commits.map((commit) => {
+        const top: Top = { directories: new Set(), files: new Map() };
+        for (const record of records) {
+            if (record.get("commit") !== commit) continue;
+            const path = record.get("path");
+            if (record.get("isDirectory")) top.directories.add(path);
+            else top.files.set(path, record.get("hash"));
+        }
+        return top;
+    });
+    return tops.flatMap((top, i) =>
+        [...tops[1 - i].directories].flatMap((from) => {
+            const to = follow(top, from);
+            return to === null || to === from ? [] : [{ from, to }];
+        }),
+    );
+}
+
 /**
  * The items of what differs: `names` (above it), `name`, `side` (0 in the first
  * commit, 1 in the second) and `value`.
@@ -456,28 +516,58 @@ WITH [r IN up | r.name] AS names, e.name AS name, CASE start WHEN $starts[0] THE
     // diffNames when a manifest allows one
     return `
 UNWIND CASE WHEN size($starts) = 2 THEN [1] ELSE [] END AS _
-CALL oswatcher.diffTreesRecursive('${kind}', $starts[0], $starts[1], '', $kinds, $depth, false, ['MOD'])
-YIELD path, old_props, new_props
+CALL oswatcher.diffTreesRecursive('${kind}', $starts[0], $starts[1], '', $kinds, $depth, false,
+    CASE $moved WHEN [] THEN ['MOD'] ELSE ['MOD', 'NEW', 'DEL'] END)
+YIELD status, path, old_props, new_props
+WHERE status = 'MOD' OR any(dir IN $moved WHERE path STARTS WITH dir.from + '/' OR path STARTS WITH dir.to + '/')
 UNWIND [[0, old_props.hash], [1, new_props.hash]] AS version
 MATCH (n:${files} {hash: version[1]})-[e:${spec.entries[0].rel}]->(top)${valueQuery(spec)}
 WITH CASE path WHEN '' THEN [] ELSE split(substring(path, 1), '/') END AS names, e.name AS name, version[0] AS side, value`;
 }
 
+/**
+ * To add after `olds` and `news`, the values at each path: puts together those of
+ * an item that is at two paths because its directory moved. One that is at the
+ * same path in both has its counterpart. The names are the ones in the second commit.
+ */
+const joinMoved = (spec: Spec) => `
+WITH *, reduce(path = '', n IN names | path + '/' + n) + CASE WHEN name STARTS WITH '/' THEN name ELSE '' END AS at,
+     size(olds) > 0 AND size(news) > 0 AS isPaired
+WITH *, CASE WHEN isPaired THEN at ELSE reduce(path = at, dir IN $moved |
+     CASE WHEN path STARTS WITH dir.from + '/' THEN dir.to + substring(path, size(dir.from)) ELSE path END) END AS place
+WHERE ${fold(spec, "place")} = $within OR ${fold(spec, "place")} STARTS WITH $within + '/'
+WITH * ORDER BY names, name
+WITH place, isPaired, CASE WHEN name STARTS WITH '/' THEN '' ELSE name END AS item,
+     reduce(all = [], some IN collect(olds) | all + some) AS olds,
+     reduce(all = [], some IN collect(news) | all + some) AS news,
+     collect(CASE WHEN size(news) > 0 THEN {names: names, name: name} END)[0] AS shown
+WITH shown.names AS names, shown.name AS name, olds, news`;
+
 /** The items of both commits that do not have the same value in each. */
 export async function censusChanges(
     tx: ManagedTransaction,
     catalog: Catalog,
-    spec: Spec,
+    asked: Spec,
     [base, target]: [string, string],
     only: Change | null,
     page: OffsetPage,
 ) {
-    const starts = await startsOf(
-        tx,
-        catalog,
-        spec,
-        await commitHashes(tx, [base, target]),
+    const commits = await commitHashes(tx, [base, target]);
+    const { under } = paramsOf(asked);
+    const text = (path: string) =>
+        asked.ignoreCase ? path.toLowerCase() : path;
+    const allMoved = await movedDirectories(tx, catalog, commits);
+    const within = allMoved.reduce(
+        (path, { from, to }) =>
+            isIn(path, text(from)) ? text(to) + path.slice(from.length) : path,
+        under,
     );
+    const moved = allMoved.filter(
+        ({ to }) => isIn(text(to), within) || isIn(within, text(to)),
+    );
+    // What was elsewhere is not below the wanted directory: read all, then filter
+    const spec = moved.length > 0 ? { ...asked, under: [] } : asked;
+    const starts = await startsOf(tx, catalog, spec, commits);
     const [before, after] = starts;
     const compared =
         before.hash && after.hash && before.kind === after.kind
@@ -492,11 +582,13 @@ WITH names, name, side, coalesce('=' + value, '') AS value
 ORDER BY value
 WITH names, name,
      collect(CASE side WHEN 0 THEN value END) AS olds,
-     collect(CASE side WHEN 1 THEN value END) AS news
+     collect(CASE side WHEN 1 THEN value END) AS news${moved.length > 0 ? joinMoved(spec) : ""}
 WITH names, name, [v IN olds WHERE NOT v IN news][0] AS old, [v IN news WHERE NOT v IN olds][0] AS new
 WHERE old IS NOT NULL AND new IS NOT NULL`;
     const params = {
         ...paramsOf(spec),
+        moved,
+        within,
         starts: compared,
         kinds: catalog.below([before.kind]).kinds,
         depth: neo4j.int(catalog.inner(before.kind).length > 0 ? -1 : 0),

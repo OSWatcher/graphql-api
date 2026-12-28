@@ -893,6 +893,62 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
                 });
             });
 
+            it("follows a directory that became a symlink", async () => {
+                const pie = (path: string, more = "") =>
+                    `items: "${path}::HAS_TOY_FLAGS", prop: "pie"${more}`;
+                const changed = async (
+                    of: string,
+                    [base, target] = ["split", "merged"],
+                ) =>
+                    (
+                        await pages(
+                            (after) =>
+                                `censusChanges(of: {${of}}, base: "${base}", target: "${target}", first: 2${after}) { next items { selector from to } }`,
+                        )
+                    ).map(({ selector, from, to }) => [
+                        selector.replace("::HAS_TOY_FLAGS/flags", ""),
+                        from,
+                        to,
+                    ]);
+                // `same` has the same value, and `twice` is compared with the
+                // one at the same path. The others are in one commit only
+                const all = [
+                    "chained",
+                    "linked",
+                    "moved",
+                    "other",
+                    "stays",
+                    "twice",
+                ].map((name) => [`/usr/bin/${name}`, "0", "1"]);
+                expect(await changed(pie("/"))).toEqual(all);
+                expect(await changed(pie("/usr/bin"))).toEqual(all);
+                expect(await changed(pie("/bin"))).toEqual(all);
+                expect(
+                    await changed(pie("/BIN", ", ignoreCase: true")),
+                ).toEqual(all);
+                // The path in the second commit, whatever the direction is
+                expect(await changed(pie("/"), ["merged", "split"])).toEqual([
+                    ["/bin/linked", "1", "0"],
+                    ["/bin/moved", "1", "0"],
+                    ["/sbin/chained", "1", "0"],
+                    ["/usr/bin/stays", "1", "0"],
+                    ["/usr/bin/twice", "1", "0"],
+                    ["/usr/sbin/other", "1", "0"],
+                ]);
+                // Named by its path
+                expect(
+                    await changed(
+                        `items: "/bin::HAS_PRIVILEGED_FILE", prop: "mode"`,
+                    ),
+                ).toEqual([
+                    [
+                        "/::HAS_PRIVILEGED_FILE/%2Fusr%2Fbin%2Fmoved",
+                        "4755",
+                        "2755",
+                    ],
+                ]);
+            });
+
             it("agrees with resolve", async () => {
                 for (const value of ["8080", null]) {
                     for (const item of await items(PORTS, "tiny-1.0", value)) {
