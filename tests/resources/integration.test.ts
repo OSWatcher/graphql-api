@@ -792,7 +792,7 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
         it("lifespans: every node of a kind, by branch", async () => {
             const lives = await pages(
                 (after) =>
-                    `lifespans(kind: "ToyFlags", first: 2${after}) { next items { branch selectors commitCount node { hash } first { name } last { name } references { title first { commit { name } } } } }`,
+                    `lifespans(kind: "ToyFlags", first: 2${after}) { next items { branch selectors commitCount partialCount node { hash } first { name } last { name } references { title first { commit { name } } } } }`,
             );
             const { references, ...hard } = lives.find(
                 ({ branch, node }: any) =>
@@ -801,6 +801,8 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
             expect(hard).toMatchObject({
                 node: { hash: "hard" },
                 last: { name: "KB-0003" },
+                // KB-0001 by the previous version, and KB-0003 never
+                partialCount: 2,
             });
             expect(references).toEqual([
                 {
@@ -887,6 +889,26 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
                     ["KB-0003", 7, 0, { present: 7 }],
                     ["tiny-2.0", 4, 0, { present: 4 }],
                 ]);
+            });
+
+            it("tells which commits were fully analyzed", async () => {
+                const analyzed = async (of: string) => {
+                    const { census } = await query(
+                        `{ census(of: {items: "/::${of}"}, ${UPDATES}) { analyzed } }`,
+                    );
+                    return census.map((column: any) => column.analyzed);
+                };
+                // KB-0001 was by the previous version
+                expect(await analyzed("HAS_TOY_FLAGS")).toEqual([
+                    true,
+                    false,
+                    true,
+                    false,
+                ]);
+                expect(await analyzed("HAS_INI")).toEqual(Array(4).fill(true));
+                expect(await analyzed("HAS_PRIVILEGED_FILE")).toEqual(
+                    Array(4).fill(true),
+                );
             });
 
             it("stays below a directory", async () => {

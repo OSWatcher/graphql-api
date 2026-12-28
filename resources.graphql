@@ -495,7 +495,12 @@ type MatrixCell {
 
 type CommitCensus {
     commit: CommitInfo!
-    "All the items, with a value or not. Zero may also mean that no file was analyzed"
+    """
+    Whether the current version of the extractor analyzed every file of the commit. If not, the numbers
+    are too low: they only have the items of the files that another commit shares, or none
+    """
+    analyzed: Boolean!
+    "All the items, with a value or not"
     total: Int!
     without: Int!
     "The most frequent first"
@@ -575,6 +580,11 @@ type Lifespan {
     first: CommitInfo!
     last: CommitInfo!
     commitCount: Int!
+    """
+    How many commits of the branch were not fully analyzed (see `CommitCensus.analyzed`): the node
+    may also be there, before `first` or after `last`
+    """
+    partialCount: Int!
     references: [Reference!]!
 }
 

@@ -2,7 +2,7 @@ import neo4j, { ManagedTransaction } from "neo4j-driver";
 import { CommitInfo, commitGraph } from "./commits.js";
 import { badInput } from "./errors.js";
 import { Catalog } from "./manifest.js";
-import { fetchNodes, NodeVersion } from "./nodes.js";
+import { analyzedCommits, fetchNodes, NodeVersion } from "./nodes.js";
 import { OffsetPage } from "./page.js";
 import {
     compareDates,
@@ -83,7 +83,11 @@ export async function lifespansPage(
     kind: string,
     page: OffsetPage,
 ): Promise<{
-    items: (Life & { node: NodeVersion; references: Reference[] })[];
+    items: (Life & {
+        partialCount: number;
+        node: NodeVersion;
+        references: Reference[];
+    })[];
     next: string | null;
 }> {
     const edges = catalog.above(catalog.kind(kind));
@@ -98,6 +102,13 @@ RETURN n.hash AS hash, c.hash AS commit, ${STEPS} AS up LIMIT $limit`,
         throw badInput("There are too many places of this kind to list them");
     }
     const { commits, owners } = await commitGraph(tx);
+    const analyzed = await analyzedCommits(tx, catalog, kind);
+    const partial = new Map<string, number>();
+    for (const [commit, branch] of owners) {
+        if (!analyzed.has(commit)) {
+            partial.set(branch, (partial.get(branch) ?? 0) + 1);
+        }
+    }
 
     // The same few paths are in most commits
     const selectors = new Map<string, string>();
@@ -123,6 +134,7 @@ RETURN n.hash AS hash, c.hash AS commit, ${STEPS} AS up LIMIT $limit`,
     return {
         items: items.map((life, i) => ({
             ...life,
+            partialCount: partial.get(life.branch) ?? 0,
             node: nodes[i] as NodeVersion,
             references: references[i],
         })),

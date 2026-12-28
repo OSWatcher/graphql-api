@@ -4,7 +4,7 @@ import { posix } from "path";
 import { ColumnArgs, CommitInfo, commitHashes, columnsOf } from "./commits.js";
 import { badInput } from "./errors.js";
 import { Catalog, Edge } from "./manifest.js";
-import { Ref, relTypes, resolveAll } from "./nodes.js";
+import { analyzedCommits, Ref, relTypes, resolveAll } from "./nodes.js";
 import { OffsetPage } from "./page.js";
 import { formatSelector, parseSelector, Step } from "./selector.js";
 
@@ -218,12 +218,15 @@ export async function census(
         refs,
     );
 
+    const analyzed = await analyzedCommits(tx, catalog, spec.entries[0].to);
+
     const columns = commits.map((commit: CommitInfo, i) => {
         const { kind, hash } = starts[i];
         const found = counts.get(`${kind} ${hash}`) ?? new Map();
         const values = [...found].map(([value, count]) => ({ value, count }));
         return {
             commit,
+            analyzed: analyzed.has(commit.hash),
             total: values.reduce((sum, { count }) => sum + count, 0),
             without: found.get(null) ?? 0,
             values: values

@@ -123,6 +123,32 @@ export type Resolved = {
     nodes: Ref[];
 };
 
+/** The property of a node with the version of the manifest that analyzed it, or all the files below it. */
+const runRecord = (manifest: string) => `extracted_${manifest}`;
+
+/**
+ * The commits where the current version of the extractor of a kind analyzed every file. In the
+ * others, something can be missing only because nothing looked at its file.
+ */
+export async function analyzedCommits(
+    tx: ManagedTransaction,
+    catalog: Catalog,
+    kind: string,
+): Promise<Set<string>> {
+    const { root } = catalog;
+    const { name, version } = catalog.manifestOf(kind);
+    // The files themselves are stored with the commit, not extracted
+    const isStored = name === root.manifest;
+    const { records } = await tx.run(
+        `
+MATCH (c:Commit)-[:${root.rel}]->(n:${root.to})
+WHERE $isStored OR n[$record] = $version
+RETURN c.hash AS hash`,
+        { isStored, record: runRecord(name), version },
+    );
+    return new Set(records.map((record) => record.get("hash")));
+}
+
 /** Which of these nodes have been analyzed for an entry point? */
 async function extractedNodes(
     tx: ManagedTransaction,
@@ -136,7 +162,7 @@ UNWIND $hashes AS hash
 MATCH (n:${from} {hash: hash})
 WHERE n[$record] > 0 OR EXISTS { (n)-[:${rel}]->() }
 RETURN hash`,
-        { hashes, record: `extracted_${manifest}` },
+        { hashes, record: runRecord(manifest) },
     );
     return new Set(records.map((record) => record.get("hash")));
 }

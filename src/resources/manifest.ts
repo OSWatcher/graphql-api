@@ -134,6 +134,11 @@ export class Catalog {
         return kind;
     }
 
+    /** The manifest that describes a kind of the catalog. */
+    manifestOf(kind: string): Manifest {
+        return this.owners.get(kind)!;
+    }
+
     /** Checks an entry point relationship given by a client. */
     entryRel(rel: string): string {
         if (!this.entries.some((e) => e.rel === rel && e.from !== COMMIT)) {
