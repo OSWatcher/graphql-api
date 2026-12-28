@@ -271,6 +271,8 @@ input CensusInput {
     items: String!
     "Other directories where the same thing is counted: `/usr/sbin`. One that is in another one counts once"
     also: [String!]! = []
+    "Only what is in these directories themselves, and not further down: the libraries of `/usr/lib64` without the plugins"
+    direct: Boolean! = false
     "Only the items that have all these values: the base of a share. About the items themselves, whatever `path` is"
     where: [CensusFilterInput!]! = []
     "The names that lead from an item to the node that has the value. The item itself by default"

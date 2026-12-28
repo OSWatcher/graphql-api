@@ -22,6 +22,9 @@ MINIO_OBJECTS_BUCKET_NAME=objects
 # Optional - Environment
 NODE_ENV=development
 
+# Optional - Requests of one client address in a minute, blobs and GraphQL together
+RATE_LIMIT_PER_MINUTE=100
+
 # Optional - Winbindex fast path for Windows PE blob downloads
 # (all defaulted; see docs/reference/winbindex-source.md)
 WINBINDEX_ENABLED=true

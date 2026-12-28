@@ -65,7 +65,7 @@ Blob not found in object storage.
 ```
 
 #### 429 Too Many Requests
-Rate limit exceeded (100 requests per minute).
+Rate limit exceeded (100 requests per minute by default).
 
 ```json
 {
@@ -122,7 +122,7 @@ curl -X GET http://localhost:4000/blob/invalid-hash
 
 ## Rate Limiting
 
-- **Limit**: 100 requests per minute per IP address
+- **Limit**: 100 requests per minute per IP address, GraphQL included. `RATE_LIMIT_PER_MINUTE` changes it
 - **Window**: 60 seconds
 - **Response**: 429 Too Many Requests with `retryAfter` field
 

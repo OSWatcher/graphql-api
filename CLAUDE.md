@@ -52,7 +52,7 @@ The main server file that orchestrates all components:
   - `/graphql` - GraphQL API with WebSocket subscriptions
   - `/blob/:hash` - REST API for blob downloads
 - Implements security features:
-  - Rate limiting (100 requests/minute, 5 WebSocket connections per IP)
+  - Rate limiting (`RATE_LIMIT_PER_MINUTE`, 100 by default, and 5 WebSocket connections per IP)
   - Query complexity validation (max 100 fields)
   - Sensitive error message filtering
 
@@ -64,7 +64,7 @@ The main server file that orchestrates all components:
 - NEVER name a resource label or relationship type there, and only interpolate into Cypher what the `Catalog` returns: `tests/resources/genericity.test.ts` and `injection.test.ts` check it
 - `diff` and `censusChanges` call `oswatcher.diffTreesRecursive` with its `entry_point` argument: deploy the JAR of `oswatcher-procedures` that has it before this API
 - `census.ts` counts values over whole commits: it reads each directory of the commits once (`countNodes`). Only the items attached to the root directory, filtered by the path in their name, are read path by path (`countPaths`)
-- The base of a census is one or more directories (`items`, `also`), and the items with some values (`where`)
+- The base of a census is one or more directories (`items`, `also`), with what is further down or not (`direct`), and the items with some values (`where`)
 - `moved.ts` finds the directories that are a symlink in the other commit: `censusChanges` follows them for files, and `diff` for the items attached to the root whose name is a path
 - `analyzed` (census) and `partialCount` (lifespans) come from the run record on the root directory of each commit (`analyzedCommits`)
 - `references.ts` looks for the nodes that have the same value as a property with `refs` in its manifest, and for the first commit that has one. `lifespans.ts` does it for every node of a kind: it reads all their places, so it is for kinds with few nodes
@@ -91,7 +91,7 @@ The main server file that orchestrates all components:
 See README.md for complete `.env` setup. Key variables:
 - **Neo4j**: `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`
 - **Storage**: `OBJECT_STORAGE_URI`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_OBJECTS_BUCKET_NAME`
-- **Optional**: `NODE_ENV`
+- **Optional**: `NODE_ENV`, `RATE_LIMIT_PER_MINUTE`
 - **Winbindex fast path** (optional, all defaulted): `WINBINDEX_ENABLED`, `WINBINDEX_DATA_URL`, `WINBINDEX_SYMBOL_SERVER_URL`, `WINBINDEX_FETCH_TIMEOUT_MS` — see `docs/reference/winbindex-source.md`
 
 ## Testing Strategy

@@ -1007,6 +1007,77 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
                 ]);
             });
 
+            it("counts what is in a directory itself", async () => {
+                const flags = (directory: string, more = "") =>
+                    `items: "${directory}::HAS_TOY_FLAGS", direct: true, prop: "pie"${more}`;
+                const none = [
+                    ["KB-0003", 0, 0, {}],
+                    ["tiny-2.0", 0, 0, {}],
+                ];
+                expect(await census(flags("/"))).toEqual(none);
+                expect(await census(flags("/usr"))).toEqual(none);
+                expect(await census(flags("/usr/bin"))).toEqual(
+                    await census(
+                        `items: "/usr/bin::HAS_TOY_FLAGS", prop: "pie"`,
+                    ),
+                );
+                // A directory in another one is not a part of it
+                const both = flags(
+                    "/usr",
+                    `, also: ["/USR/bin", "/etc", "/usr/bin"], ignoreCase: true`,
+                );
+                expect(await census(both)).toEqual([
+                    ["KB-0003", 3, 0, { 0: 2, 1: 1 }],
+                    ["tiny-2.0", 3, 1, { 0: 1, 1: 1 }],
+                ]);
+                expect(await items(both, "tiny-1.0", "1")).toEqual([
+                    "/etc/shared.ini::HAS_TOY_FLAGS/flags",
+                ]);
+                expect(await items(flags("/etc"), "tiny-1.0", "1")).toEqual([
+                    "/etc/shared.ini::HAS_TOY_FLAGS/flags",
+                ]);
+                expect(await items(flags("/usr"), "tiny-1.0", "1")).toEqual([]);
+                // The directory can be a file
+                expect(
+                    await items(flags("/etc/shared.ini"), "tiny-1.0", "1"),
+                ).toEqual(["/etc/shared.ini::HAS_TOY_FLAGS/flags"]);
+                expect(await changes(flags("/etc"))).toEqual(
+                    await changes(`items: "/etc::HAS_TOY_FLAGS", prop: "pie"`),
+                );
+                expect(await changes(flags("/"))).toEqual([]);
+                // It follows a symlink, and is not about what is further down after it
+                for (const directory of ["/bin", "/usr/bin"]) {
+                    const { censusChanges } = await query(
+                        `{ censusChanges(of: {${flags(directory)}}, base: "split", target: "merged") { items { selector } } }`,
+                    );
+                    expect(censusChanges.items).toHaveLength(6);
+                }
+                const { censusChanges } = await query(
+                    `{ censusChanges(of: {${flags("/usr")}}, base: "split", target: "merged") { items { selector } } }`,
+                );
+                expect(censusChanges.items).toEqual([]);
+            });
+
+            it("counts what is attached to the root by the directory in its name", async () => {
+                const modes = (directory: string) =>
+                    `items: "${directory}::HAS_PRIVILEGED_FILE", direct: true, prop: "mode"`;
+                const none = [
+                    ["KB-0003", 0, 0, {}],
+                    ["tiny-2.0", 0, 0, {}],
+                ];
+                expect(await census(modes("/"))).toEqual(none);
+                // /usr/binary
+                expect(await census(modes("/usr"))).toEqual([
+                    none[0],
+                    ["tiny-2.0", 1, 0, { 4755: 1 }],
+                ]);
+                expect(await items(modes("/usr"), "tiny", "4755")).toEqual([
+                    "/::HAS_PRIVILEGED_FILE/%2Fusr%2Fbinary",
+                ]);
+                expect(await changes(modes("/usr/bin"))).toHaveLength(1);
+                expect(await changes(modes("/usr"))).toEqual([]);
+            });
+
             it("counts only the items that have some values", async () => {
                 const where = (filters: string) =>
                     `${FLAGS}, where: [${filters}], prop: "relro"`;

@@ -42,6 +42,10 @@ const env = cleanEnv(process.env, {
         desc: "MinIO bucket name for blob storage",
     }),
     // Optional environment variables
+    RATE_LIMIT_PER_MINUTE: num({
+        default: 100,
+        desc: "Requests that one client address can send in a minute, blobs and GraphQL together",
+    }),
     NODE_ENV: str({
         choices: ["development", "production", "test"],
         default: "development",
@@ -172,7 +176,7 @@ async function main() {
         app.use(
             "/blob",
             cors(),
-            createRateLimit(100, 60000), // 100 requests per minute
+            createRateLimit(env.RATE_LIMIT_PER_MINUTE, 60_000),
             express.json({ limit: "1mb" }),
             createRestRouter(
                 env.OBJECT_STORAGE_URI,
@@ -192,7 +196,7 @@ async function main() {
         app.use(
             "/graphql",
             cors(),
-            createRateLimit(100, 60000), // 100 requests per minute
+            createRateLimit(env.RATE_LIMIT_PER_MINUTE, 60_000),
             express.json({ limit: "1mb" }),
             expressMiddleware(server, {
                 context: async ({ req }: { req: Request }) => ({ req }),
