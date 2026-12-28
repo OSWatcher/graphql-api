@@ -104,6 +104,49 @@ describe("Catalog", () => {
         expect(withAttribute.entryRel("TAG")).toBe("TAG");
     });
 
+    it("leaves out the references to a kind or a property nobody describes", () => {
+        const title = "Lost";
+        const id = {
+            type: "string",
+            refs: [
+                { kind: "Ball", prop: "size", title },
+                { kind: "Ball", prop: "color", title },
+                { kind: "Marble", prop: "size", title },
+            ],
+        };
+        const withRefs = buildCatalog([
+            json(FILES),
+            json(TOY),
+            json({
+                name: "lost",
+                version: 1,
+                kinds: { Notice: { props: { id } } },
+                edges: [{ from: "File", rel: "NOTICE", to: "Notice" }],
+            }),
+        ]);
+        expect(withRefs.refs("Notice")).toEqual([
+            { prop: "id", ref: { kind: "Ball", prop: "size", title } },
+        ]);
+        expect(withRefs.refs("Ball")).toEqual([]);
+        expect(() =>
+            parseManifest(
+                json({
+                    ...TOY,
+                    kinds: {
+                        Box: {
+                            props: {
+                                id: {
+                                    type: "string",
+                                    refs: [{ kind: "A)", prop: "b", title }],
+                                },
+                            },
+                        },
+                    },
+                }),
+            ),
+        ).toThrow();
+    });
+
     it("only shows the declared properties", () => {
         const stored = { size: 3, hash: "h", extracted_toy: 1 };
         expect(catalog.props("Ball", stored)).toEqual({ size: 3 });

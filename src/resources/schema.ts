@@ -28,11 +28,13 @@ import {
 } from "./diff.js";
 import { badInput } from "./errors.js";
 import { historyPage } from "./history.js";
+import { lifespansPage } from "./lifespans.js";
 import { Catalog, catalogLoader } from "./manifest.js";
 import { MatrixArgs, matrixPage } from "./matrix.js";
 import { fetchNodes, locate, NodeRefInput, Ref, resolveAll } from "./nodes.js";
 import { OffsetPage, pageSize } from "./page.js";
 import { provenancePage } from "./provenance.js";
+import { referencesOf } from "./references.js";
 import { NameMatch, searchNames, SearchNamesInput } from "./search.js";
 import { parseSelector } from "./selector.js";
 import { timeAxisResolvers } from "./time-axis.js";
@@ -321,6 +323,20 @@ export function createResourceSchema(driver: Driver): GraphQLSchema {
                     const page = new OffsetPage(args.first, args.after);
                     return inGraph((tx, catalog) =>
                         provenancePage(tx, catalog, args, page),
+                    );
+                },
+
+                references: (_: unknown, { of }: { of: NodeRefInput }) =>
+                    inGraph(async (tx, catalog) => {
+                        const { node } = await locate(tx, catalog, of);
+                        if (!node) return null;
+                        return (await referencesOf(tx, catalog, [node]))[0];
+                    }),
+
+                lifespans: (_: unknown, args: PageArgs & { kind: string }) => {
+                    const page = new OffsetPage(args.first, args.after);
+                    return inGraph((tx, catalog) =>
+                        lifespansPage(tx, catalog, args.kind, page),
                     );
                 },
 

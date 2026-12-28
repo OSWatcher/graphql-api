@@ -8,7 +8,9 @@ CREATE CONSTRAINT IF NOT EXISTS FOR (n:ToyFlags) REQUIRE n.hash IS UNIQUE;
 
 UNWIND [
   {name: "privileged", version: 1, json: '{"name":"privileged","version":1,"kinds":{"PrivilegedFile":{"props":{"mode":{"type":"string"},"uid":{"type":"int"},"gid":{"type":"int"},"caps":{"type":"string"}}}},"edges":[{"from":"Tree","rel":"HAS_PRIVILEGED_FILE","to":"PrivilegedFile","display":"table","title":"Privileged files"}]}'},
-  {name: "toyflags", version: 1, json: '{"name":"toyflags","version":1,"kinds":{"ToyFlags":{"props":{"pie":{"type":"int","format":"flag"},"relro":{"type":"string"}}}},"edges":[{"from":"Blob","rel":"HAS_TOY_FLAGS","to":"ToyFlags"}]}'}
+  {name: "toyflags", version: 1, json: '{"name":"toyflags","version":1,"kinds":{"ToyFlags":{"props":{"pie":{"type":"int","format":"flag"},"relro":{"type":"string","refs":[{"kind":"ToyAdvice","prop":"about","title":"Advised against"}]}}}},"edges":[{"from":"Blob","rel":"HAS_TOY_FLAGS","to":"ToyFlags"}]}'},
+  {name: "toyadvice", version: 1, json: '{"name":"toyadvice","version":1,"kinds":{"ToyAdvice":{"props":{"about":{"type":"string"}}}},"edges":[{"from":"Blob","rel":"HAS_TOY_ADVICE","to":"ToyAdvice","display":"table","title":"Advice"}]}'},
+  {name: "toycase", version: 1, json: '{"name":"toycase","version":1,"kinds":{"ToyCase":{"props":{}},"ToyPart":{"props":{"relro":{"type":"string","refs":[{"kind":"ToyAdvice","prop":"about","title":"Advised against"}]}}}},"edges":[{"from":"Blob","rel":"HAS_TOY_CASE","to":"ToyCase","display":"tree","title":"Case"},{"from":"ToyCase","rel":"HAS_PART","to":"ToyPart"}]}'}
 ] AS row
 MERGE (m:Manifest {name: row.name}) SET m += row;
 
@@ -53,6 +55,17 @@ UNWIND [
 MATCH (b:Blob {hash: row.file}), (n:ToyFlags {hash: row.flags})
 SET b.extracted_toyflags = 1
 MERGE (b)-[:HAS_TOY_FLAGS {name: "flags"}]->(n);
+
+// Lists of advice, in two files of KB-0001: the next updates keep /etc/hostname, and change /etc/app.ini. And a
+// resource with something below it that refers to them
+UNWIND [["hostname", "partial"], ["app.ini", "full"]] AS row
+MATCH (:Commit {name: "KB-0001"})-[:OWNS_FILESYSTEM]->(:Tree)-[:HAS_CHILD_TREE {name: "etc"}]->(etc:Tree)
+MATCH (etc)-[:HAS_CHILD_BLOB {name: row[0]}]->(b:Blob)
+MERGE (n:ToyAdvice {hash: row[1], about: row[1]})
+MERGE (b)-[:HAS_TOY_ADVICE {name: row[1]}]->(n);
+
+MATCH (:Commit {name: "tiny-2.0"})-[:OWNS_FILESYSTEM]->(:Tree)-[:HAS_CHILD_TREE {name: "etc"}]->(:Tree)-[:HAS_CHILD_BLOB {name: "hostname"}]->(b:Blob)
+MERGE (b)-[:HAS_TOY_CASE {name: "case"}]->(:ToyCase {hash: "case"})-[:HAS_PART {name: "lid"}]->(:ToyPart {hash: "lid", relro: "full"});
 
 // Two commits: in the second one, /bin and /sbin became symlinks to usr/bin and usr/sbin, itself one to bin.
 // The hash of a symlink is the SHA-1 of its target

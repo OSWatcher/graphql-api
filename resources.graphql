@@ -155,6 +155,19 @@ type Query {
         after: String
     ): ProvenancePage!
 
+    """
+    What the properties of a node refer to, and those of the nodes below it: the oldest first. A fact
+    that is not about the content of the node, such as its revocation, is one of them. Null when the
+    node does not exist
+    """
+    references(of: NodeRef!): [Reference!]
+
+    """
+    Every node of a kind, once per branch that has it, with its first and last commit there. By branch,
+    then by first commit. For the kinds with few nodes: it is refused when they are in too many places
+    """
+    lifespans(kind: String!, first: Int! = 100, after: String): LifespanPage!
+
     "Search the names of the nodes in a range of commits. See `searchNamesStream` for more results than a page"
     searchNames(input: SearchNamesInput!, first: Int! = 100): NameMatchPage!
 
@@ -302,6 +315,15 @@ type ManifestProp {
     type: String!
     "hex, json or flag (0 or 1): a display hint, the value is sent as stored"
     format: String
+    "Where `references` looks for the same value"
+    refs: [ManifestRef!]!
+}
+
+type ManifestRef {
+    kind: String!
+    prop: String!
+    "What it means to be there: `Revoked`"
+    title: String!
 }
 
 type ManifestEdge {
@@ -520,6 +542,40 @@ type Occurrence {
 
 type ProvenancePage {
     items: [Occurrence!]!
+    next: String
+}
+
+"A node of another kind has the same value as a property"
+type Reference {
+    "The names that lead from the node to the one that has the property. Empty for the node itself"
+    names: [String!]!
+    kind: String!
+    prop: String!
+    value: String!
+    title: String!
+    "Which kind of node has the same value"
+    targetKind: String!
+    "The first place of such a node, by date of the commit"
+    first: Occurrence!
+    last: Occurrence!
+    commitCount: Int!
+    "Whether the last commit of a branch still has one"
+    current: Boolean!
+}
+
+type Lifespan {
+    node: NodeVersion!
+    branch: String!
+    "Every path that leads to it in this branch"
+    selectors: [String!]!
+    first: CommitInfo!
+    last: CommitInfo!
+    commitCount: Int!
+    references: [Reference!]!
+}
+
+type LifespanPage {
+    items: [Lifespan!]!
     next: String
 }
 

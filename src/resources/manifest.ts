@@ -17,6 +17,15 @@ const ManifestSchema = z.object({
                 z.object({
                     type: z.enum(["string", "int"]),
                     format: z.enum(["hex", "json", "flag"]).optional(),
+                    refs: z
+                        .array(
+                            z.object({
+                                kind: Identifier,
+                                prop: Identifier,
+                                title: z.string().min(1),
+                            }),
+                        )
+                        .default([]),
                 }),
             ),
         }),
@@ -36,6 +45,10 @@ export type Edge = z.infer<typeof ManifestSchema>["edges"][number] & {
     manifest: string;
     entryPoint: boolean;
 };
+/** What the value of a property refers to: the nodes of a kind that have it in a property */
+export type PropRef = z.infer<
+    typeof ManifestSchema
+>["kinds"][string]["props"][string]["refs"][number];
 export type Manifest = Omit<z.infer<typeof ManifestSchema>, "edges"> & {
     edges: Edge[];
 };
@@ -182,6 +195,16 @@ export class Catalog {
     hasProp(kind: string, name: string): boolean {
         const declared = this.owners.get(kind)?.kinds[kind].props ?? {};
         return Object.hasOwn(declared, name);
+    }
+
+    /** What the properties of a kind refer to, when a manifest describes it. */
+    refs(kind: string): { prop: string; ref: PropRef }[] {
+        const declared = this.owners.get(kind)?.kinds[kind].props ?? {};
+        return Object.entries(declared).flatMap(([prop, { refs }]) =>
+            refs
+                .filter((ref) => this.hasProp(ref.kind, ref.prop))
+                .map((ref) => ({ prop, ref })),
+        );
     }
 
     /** What the API shows of the stored properties: the declared ones. */

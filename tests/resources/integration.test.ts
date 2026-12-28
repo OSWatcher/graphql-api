@@ -713,6 +713,90 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
             ]);
         });
 
+        describe("references", () => {
+            const FIELDS =
+                "names prop value title targetKind commitCount current first { selector commit { name } } last { commit { name } }";
+            const references = async (of: string) =>
+                (await query(`{ references(of: {${of}}) { ${FIELDS} } }`))
+                    .references;
+
+            it("since when something refers to a node", async () => {
+                expect(
+                    await references(`kind: "ToyFlags", hash: "soft"`),
+                ).toEqual([
+                    {
+                        names: [],
+                        prop: "relro",
+                        value: "partial",
+                        title: "Advised against",
+                        targetKind: "ToyAdvice",
+                        commitCount: 3,
+                        // The last commit of the updates has it
+                        current: true,
+                        first: {
+                            selector: "/etc/hostname::HAS_TOY_ADVICE/partial",
+                            commit: { name: "KB-0001" },
+                        },
+                        last: { commit: { name: "KB-0003" } },
+                    },
+                ]);
+            });
+
+            it("or to what is below it, even when it is over", async () => {
+                const [reference, ...others] = await references(
+                    `commit: "tiny", selector: "/etc/hostname::HAS_TOY_CASE/case"`,
+                );
+                expect(others).toEqual([]);
+                expect(reference).toMatchObject({
+                    names: ["lid"],
+                    value: "full",
+                    commitCount: 1,
+                    current: false,
+                    first: { commit: { name: "KB-0001" } },
+                    last: { commit: { name: "KB-0001" } },
+                });
+            });
+
+            it("to nothing", async () => {
+                expect(
+                    await references(`kind: "ToyFlags", hash: "bare"`),
+                ).toEqual([]);
+                expect(
+                    await references(`kind: "ToyFlags", hash: "nope"`),
+                ).toBeNull();
+            });
+        });
+
+        it("lifespans: every node of a kind, by branch", async () => {
+            const lives = await pages(
+                (after) =>
+                    `lifespans(kind: "ToyFlags", first: 2${after}) { next items { branch selectors commitCount node { hash } first { name } last { name } references { title first { commit { name } } } } }`,
+            );
+            const { references, ...hard } = lives.find(
+                ({ branch, node }: any) =>
+                    branch === "tiny-1.0" && node.hash === "hard",
+            );
+            expect(hard).toMatchObject({
+                node: { hash: "hard" },
+                last: { name: "KB-0003" },
+            });
+            expect(references).toEqual([
+                {
+                    title: "Advised against",
+                    first: { commit: { name: "KB-0001" } },
+                },
+            ]);
+            // Each node once per branch, and every page is another one
+            const keys = lives.map(({ branch, node }: any) => [
+                branch,
+                node.hash,
+            ]);
+            expect(new Set(keys.map(String)).size).toBe(keys.length);
+            expect(keys.map(([branch]: any) => branch)).toEqual(
+                keys.map(([branch]: any) => branch).sort(),
+            );
+        });
+
         describe("census", () => {
             const census = async (
                 of: string,

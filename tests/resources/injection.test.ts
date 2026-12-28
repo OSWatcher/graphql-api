@@ -84,6 +84,12 @@ describe("what a client sends never reaches the text of a query", () => {
         ],
         ["resource rel", 'resources(commit: "main", rel: $evil) {next}', true],
         ["provenance", "provenance(kind: $evil, hash: $evil) {next}", true],
+        ["lifespans", "lifespans(kind: $evil) {next}", true],
+        [
+            "references",
+            'references(of: {kind: "Ball", hash: $evil}) {title}',
+            false,
+        ],
         [
             "history kind",
             'history(selector: "/f", kind: $evil, range: {startRef: "main"}) {next}',
