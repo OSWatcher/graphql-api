@@ -1,6 +1,7 @@
 import neo4j, { ManagedTransaction } from "neo4j-driver";
 import { badInput } from "./errors.js";
 import { Catalog } from "./manifest.js";
+import { Moved, movedDirectories, movedPath } from "./moved.js";
 import { Located, matchChildren, NodeVersion, Ref } from "./nodes.js";
 import { OffsetPage } from "./page.js";
 
@@ -30,14 +31,33 @@ export type DiffRow = {
 
 const MAX_DEPTH = 100;
 
-const diffQuery = ({ sides, nameContains }: Params) => `
+/**
+ * To add after the rows of a table: an item that is removed at a path and added at
+ * another one, because its directory moved, is the same. The name is the new one.
+ */
+const JOIN_MOVED = `
+WITH type, ${movedPath("substring(path, 1)")} AS place,
+     collect({status: status, path: path, old_props: old_props, new_props: new_props}) AS rows
+WITH type, rows, [r IN rows WHERE r.status = 'DEL'] AS olds, [r IN rows WHERE r.status = 'NEW'] AS news
+UNWIND CASE WHEN size(olds) = 1 AND size(news) = 1
+    THEN [r IN rows WHERE NOT r.status IN ['DEL', 'NEW']] + {
+        status: CASE olds[0].old_props.hash WHEN news[0].new_props.hash THEN 'UNCHANGED' ELSE 'MOD' END,
+        path: news[0].path, old_props: olds[0].old_props, new_props: news[0].new_props}
+    ELSE rows END AS row
+WITH type, row.status AS status, row.path AS path, row.old_props AS old_props, row.new_props AS new_props
+ORDER BY path, type
+WHERE status IN $wanted`;
+
+const diffQuery = ({ sides, nameContains, moved }: Params) => `
 UNWIND $sides AS side
 CALL oswatcher.diffTreesRecursive(
-    side.kind, side.base, side.target, '', side.kinds, side.depth, $withIntermediates, $status, side.entryPoint)
+    side.kind, side.base, side.target, '', side.kinds, side.depth, $withIntermediates,
+    ${moved.length > 0 ? "$wanted + ['DEL', 'NEW']" : "$status"}, side.entryPoint)
 YIELD status, type, path, old_props, new_props
+${moved.length > 0 ? JOIN_MOVED : ""}
 ${
     nameContains
-        ? `WHERE toLower(${
+        ? `${moved.length > 0 ? "AND" : "WHERE"} toLower(${
               sides.every(({ flat }) => flat)
                   ? "substring(path, 1)"
                   : "last(split(path, '/'))"
@@ -45,12 +65,31 @@ ${
         : ""
 }`;
 
+/** The directories that moved, for a table attached to a directory: the names of its items can be paths. */
+export async function movedNames(
+    tx: ManagedTransaction,
+    catalog: Catalog,
+    base: Located | null,
+    target: Located | null,
+): Promise<Moved[]> {
+    if (!base?.collection || !target || base.kind !== catalog.root.to) {
+        return [];
+    }
+    const kinds = catalog
+        .entryPoints(base.kind, base.collection)
+        .map((edge) => edge.to);
+    return catalog.below(kinds).edges.length > 0
+        ? []
+        : movedDirectories(tx, catalog, [base.hash, target.hash]);
+}
+
 /** Parameters of DIFF. Exported for the tests. */
 export function diffParams(
     catalog: Catalog,
     base: Located | null,
     target: Located | null,
     { maxDepth, withIntermediates, status, nameContains }: DiffArgs,
+    moved: Moved[] = [],
 ) {
     if (maxDepth != null && (maxDepth < 0 || maxDepth > MAX_DEPTH)) {
         throw badInput(`maxDepth must be between 0 and ${MAX_DEPTH}`);
@@ -84,6 +123,9 @@ export function diffParams(
     };
 
     const either = base ?? target;
+    const names = Object.keys(FROM_PROCEDURE).filter((name) =>
+        status?.includes(FROM_PROCEDURE[name]),
+    );
     return {
         sides: !either
             ? []
@@ -103,9 +145,10 @@ export function diffParams(
                 ],
         withIntermediates,
         nameContains,
-        status: Object.keys(FROM_PROCEDURE).filter((name) =>
-            status?.includes(FROM_PROCEDURE[name]),
-        ),
+        moved,
+        status: names,
+        /** The same, when they are not left to the procedure */
+        wanted: names.length > 0 ? names : ["NEW", "MOD", "DEL"],
     };
 }
 

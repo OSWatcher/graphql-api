@@ -49,6 +49,8 @@ type Query {
     """
     What changed from one node to another. A selector that leads to nothing counts as an empty side.
     A node without children is compared itself; for the others, only what is below them is reported.
+    In a table attached to the root of a commit, an item named after a file is the same when the directory
+    of the file is a symlink to another one in one of the commits: `/usr/sbin/a` and `/usr/bin/a`.
     The resources attached to a file are only compared when both selectors ask for them.
     """
     diff(
@@ -267,12 +269,22 @@ input CensusInput {
     counts as being at that path
     """
     items: String!
+    "Other directories where the same thing is counted: `/usr/sbin`. One that is in another one counts once"
+    also: [String!]! = []
+    "Only the items that have all these values: the base of a share. About the items themselves, whatever `path` is"
+    where: [CensusFilterInput!]! = []
     "The names that lead from an item to the node that has the value. The item itself by default"
     path: [String!]! = []
     "A property of that node. Without it, the value is `present` when the node is there"
     prop: String
     "The names of `items` and of `path` match others that differ by case"
     ignoreCase: Boolean! = false
+}
+
+input CensusFilterInput {
+    prop: String!
+    "As text, whatever the type of the property is. Null for the items without one"
+    value: String
 }
 
 "Null for an item without a value"

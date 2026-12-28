@@ -688,6 +688,45 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
             }
         });
 
+        it("diff: a file whose directory became a symlink is the same", async () => {
+            const table = async (base: string, target: string, more = "") => {
+                const { diff } = await query(
+                    `{ diff(base: {commit: "${base}", selector: "${PRIVILEGED}"}, target: {commit: "${target}", selector: "${PRIVILEGED}"}${more}) { totalCount items { status names before { hash } after { hash } } } }`,
+                );
+                expect(diff.totalCount).toBe(diff.items.length);
+                return diff.items.map((item: any) => [
+                    item.status,
+                    ...item.names,
+                    item.before?.hash,
+                    item.after?.hash,
+                ]);
+            };
+            const moved = ["MODIFIED", "/usr/bin/moved", "suid", "sgid"];
+            const added = ["ADDED", "/usr/bin/new", undefined, "sgid"];
+            expect(await table("split", "merged")).toEqual([
+                // At both paths before: it is only gone from one
+                ["REMOVED", "/bin/twice", "suid", undefined],
+                moved,
+                added,
+                ["REMOVED", "/usr/sbin/gone", "sgid", undefined],
+            ]);
+            expect(
+                await table("split", "merged", ", status: [MODIFIED]"),
+            ).toEqual([moved]);
+            expect(
+                await table("split", "merged", ', nameContains: "/BIN/new"'),
+            ).toEqual([added]);
+            expect(
+                await table("split", "merged", ", status: [UNCHANGED]"),
+            ).toEqual([
+                ["UNCHANGED", "/usr/bin/chained", "suid", "suid"],
+                ["UNCHANGED", "/usr/bin/twice", "suid", "suid"],
+            ]);
+            expect(
+                await table("merged", "split", ", status: [MODIFIED]"),
+            ).toEqual([["MODIFIED", "/bin/moved", "sgid", "suid"]]);
+        });
+
         it("history, matrix, search and provenance", async () => {
             const { history, matrix, searchNames, provenance } = await query(`{
                 history(selector: "${TINY}", ${UPDATES}) { items { status commit { name } after { props } } }
@@ -934,6 +973,78 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
                 ]);
             });
 
+            it("counts in several directories, each item once", async () => {
+                const inAll = (also: string[], path = "/etc") =>
+                    census(
+                        `items: "${path}::HAS_TOY_FLAGS", also: ${JSON.stringify(also)}, prop: "pie"`,
+                    );
+                expect(await inAll(["/usr/bin", "/nope", "/etc"])).toEqual([
+                    ["KB-0003", 3, 0, { 0: 2, 1: 1 }],
+                    ["tiny-2.0", 3, 1, { 0: 1, 1: 1 }],
+                ]);
+                const all = await inAll([], "/");
+                expect(await inAll(["/"])).toEqual(all);
+                expect(await inAll(["/etc", "/usr/bin"], "/")).toEqual(all);
+                const programs = `items: "/usr/bin::HAS_TOY_FLAGS", also: ["/etc"], prop: "pie"`;
+                expect(await items(programs, "tiny-1.0", "1")).toEqual([
+                    "/etc/shared.ini::HAS_TOY_FLAGS/flags",
+                ]);
+                expect(
+                    await changes(
+                        `items: "/usr/bin::HAS_TOY_FLAGS", also: ["/usr/share"], prop: "pie"`,
+                    ),
+                ).toEqual(
+                    await changes(`items: "/usr::HAS_TOY_FLAGS", prop: "pie"`),
+                );
+                // By the names of the items
+                expect(
+                    await census(
+                        `items: "/opt::HAS_PRIVILEGED_FILE", also: ["/usr/bin"], prop: "mode"`,
+                    ),
+                ).toEqual([
+                    ["KB-0003", 1, 0, { 2755: 1 }],
+                    ["tiny-2.0", 2, 0, { "0755": 1, 4755: 1 }],
+                ]);
+            });
+
+            it("counts only the items that have some values", async () => {
+                const where = (filters: string) =>
+                    `${FLAGS}, where: [${filters}], prop: "relro"`;
+                const full = `{prop: "pie", value: "1"}`;
+                expect(await census(where(full))).toEqual([
+                    ["KB-0003", 2, 0, { full: 2 }],
+                    ["tiny-2.0", 2, 0, { full: 2 }],
+                ]);
+                expect(
+                    await census(where(`${full}, {prop: "relro", value: "x"}`)),
+                ).toEqual([
+                    ["KB-0003", 0, 0, {}],
+                    ["tiny-2.0", 0, 0, {}],
+                ]);
+                // Null for the ones without a value
+                expect(
+                    await items(
+                        where(`{prop: "relro", value: null}`),
+                        "tiny-1.0",
+                        null,
+                    ),
+                ).toEqual([`${APP}::HAS_TOY_FLAGS/flags`]);
+                // In both commits
+                const changed = await changes(
+                    `items: "/::HAS_TOY_FLAGS", prop: "pie"`,
+                );
+                expect(changed.length).toBeGreaterThan(0);
+                expect(await changes(`${where(full)}`)).toEqual([]);
+                expect(
+                    await census(
+                        `items: "/usr::HAS_PRIVILEGED_FILE", where: [{prop: "uid", value: "0"}, {prop: "gid", value: "42"}], prop: "mode"`,
+                    ),
+                ).toEqual([
+                    ["KB-0003", 1, 0, { 2755: 1 }],
+                    ["tiny-2.0", 0, 0, {}],
+                ]);
+            });
+
             it("reads what is attached to the root directory", async () => {
                 const modes = (path: string, more = "") =>
                     census(
@@ -1105,6 +1216,14 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
                     [
                         `items: "/::HAS_TOY_FLAGS", prop: "hash"`,
                         "No manifest declares this property",
+                    ],
+                    [
+                        `items: "/::HAS_TOY_FLAGS", where: [{prop: "hash", value: "hard"}]`,
+                        "No manifest declares the property of a filter",
+                    ],
+                    [
+                        `items: "/::HAS_TOY_FLAGS", also: ["/etc::HAS_INI"]`,
+                        "also must be directories",
                     ],
                     [
                         `items: "/::HAS_TOY_FLAGS", path: ["x"]`,

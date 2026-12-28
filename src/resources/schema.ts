@@ -25,6 +25,7 @@ import {
     diffNames,
     diffPage,
     diffParams,
+    movedNames,
 } from "./diff.js";
 import { badInput } from "./errors.js";
 import { historyPage } from "./history.js";
@@ -207,7 +208,13 @@ export function createResourceSchema(driver: Driver): GraphQLSchema {
                         };
                         const base = await side(args.base);
                         const target = await side(args.target);
-                        const params = diffParams(catalog, base, target, args);
+                        const params = diffParams(
+                            catalog,
+                            base,
+                            target,
+                            args,
+                            await movedNames(tx, catalog, base, target),
+                        );
                         const { items, next } = await diffPage(
                             tx,
                             catalog,

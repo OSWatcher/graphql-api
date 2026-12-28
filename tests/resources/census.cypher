@@ -109,7 +109,11 @@ MERGE (parent:Tree {hash: row[0] + ":" + row[1]})
 MERGE (tree:Tree {hash: row[0] + ":" + row[2]})
 MERGE (parent)-[:HAS_CHILD_TREE {name: split(row[2], "/")[-1]}]->(tree);
 
-UNWIND [["split", "/bin/moved", "suid"], ["merged", "/usr/bin/moved", "sgid"]] AS row
+// changed, the same, in both directories before, gone, new
+UNWIND [["split", "/bin/moved", "suid"], ["merged", "/usr/bin/moved", "sgid"],
+        ["split", "/sbin/chained", "suid"], ["merged", "/usr/bin/chained", "suid"],
+        ["split", "/bin/twice", "suid"], ["split", "/usr/bin/twice", "suid"], ["merged", "/usr/bin/twice", "suid"],
+        ["split", "/usr/sbin/gone", "sgid"], ["merged", "/usr/bin/new", "sgid"]] AS row
 MATCH (commit:Commit {hash: row[0]}), (root:Tree {hash: row[0] + ":"}), (n:PrivilegedFile {hash: row[2]})
 MERGE (commit)-[:OWNS_FILESYSTEM]->(root)
 MERGE (root)-[:HAS_PRIVILEGED_FILE {name: row[1]}]->(n);

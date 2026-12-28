@@ -1,9 +1,8 @@
-import { createHash } from "crypto";
 import neo4j, { ManagedTransaction } from "neo4j-driver";
-import { posix } from "path";
 import { ColumnArgs, CommitInfo, commitHashes, columnsOf } from "./commits.js";
 import { badInput } from "./errors.js";
 import { Catalog, Edge } from "./manifest.js";
+import { movedDirectories, movedPath } from "./moved.js";
 import { analyzedCommits, Ref, relTypes, resolveAll } from "./nodes.js";
 import { OffsetPage } from "./page.js";
 import { formatSelector, parseSelector, Step } from "./selector.js";
@@ -14,23 +13,29 @@ const MAX_COMMITS = 100;
 const MAX_ROWS = 1_000_000;
 /** Commits × values. A property that identifies its node has no histogram */
 const MAX_COUNTS = 20_000;
-const MAX_PATH = 20;
+/** Names of the path, directories, filters */
+const MAX_PARTS = 20;
 /** The value of an item when no property is asked for */
 const PRESENT = "present";
 
 export type CensusInput = {
     items: string;
+    also: string[];
+    where: Filter[];
     path: string[];
     prop?: string | null;
     ignoreCase: boolean;
 };
+type Filter = { prop: string; value?: string | null };
 type Change = { from?: string | null; to?: string | null };
 
 type Spec = {
     /** The entry point, once per kind it attaches something to */
     entries: Edge[];
-    /** The directory the items are below */
-    under: Step[];
+    /** The directories the items are below, none of them in another one */
+    under: Step[][];
+    /** What the items themselves must have */
+    where: Filter[];
     /** The edges to follow for each name of the path below an item */
     hops: Edge[][];
     /** The kinds of the node that has the value */
@@ -44,10 +49,10 @@ type Spec = {
 /** Checks what a client asks to count. */
 export function censusSpec(
     catalog: Catalog,
-    { items, path, prop, ignoreCase }: CensusInput,
+    { items, also, where, path, prop, ignoreCase }: CensusInput,
 ): Spec {
-    const { steps: under, collection } = parseSelector(items);
-    if (!collection || under.some(({ rel }) => rel)) {
+    const { steps, collection } = parseSelector(items);
+    if (!collection || steps.some(({ rel }) => rel)) {
         throw badInput(
             "items must be a directory and an entry point: /usr::RELATIONSHIP",
         );
@@ -60,8 +65,29 @@ export function censusSpec(
         throw badInput("This entry point attaches nothing to a file");
     }
 
-    if (path.length > MAX_PATH) throw badInput("path is too long");
+    if ([path, also, where].some(({ length }) => length > MAX_PARTS)) {
+        throw badInput(`At most ${MAX_PARTS} names, directories or filters`);
+    }
+    const under = separate(
+        [
+            steps,
+            ...also.map((directory) => {
+                const { steps, collection } = parseSelector(directory);
+                if (collection || steps.some(({ rel }) => rel)) {
+                    throw badInput("also must be directories");
+                }
+                return steps;
+            }),
+        ],
+        ignoreCase,
+    );
+
     let kinds = entries.map(({ to }) => to);
+    for (const { prop } of where) {
+        if (!kinds.some((kind) => catalog.hasProp(kind, prop))) {
+            throw badInput("No manifest declares the property of a filter");
+        }
+    }
     const hops = path.map(() => {
         const edges = [...new Set(kinds)].flatMap((kind) =>
             catalog.inner(kind),
@@ -81,6 +107,7 @@ export function censusSpec(
     return {
         entries,
         under,
+        where,
         hops,
         kinds: [...new Set(kinds)],
         path,
@@ -89,10 +116,40 @@ export function censusSpec(
     };
 }
 
+const textOf = (steps: Step[], ignoreCase: boolean) => {
+    const path = steps.map(({ name }) => `/${name}`).join("");
+    return ignoreCase ? path.toLowerCase() : path;
+};
+const isIn = (path: string, directory: string) =>
+    path === directory || path.startsWith(`${directory}/`);
+
+/** Without the directories that are in another one: their items count once. */
+function separate(directories: Step[][], ignoreCase: boolean): Step[][] {
+    const texts = directories.map((steps) => textOf(steps, ignoreCase));
+    return directories.filter(
+        (_, i) =>
+            texts.indexOf(texts[i]) === i &&
+            !texts.some((text) => text !== texts[i] && isIn(texts[i], text)),
+    );
+}
+
 const fold = ({ ignoreCase }: Spec, expression: string) =>
     ignoreCase ? `toLower(${expression})` : expression;
 const isOneOf = (variable: string, kinds: string[]) =>
     `(${[...new Set(kinds)].map((kind) => `${variable}:${kind}`).join(" OR ")})`;
+
+/** Conditions on `top`, for a WHERE. */
+const filters = ({ where }: Spec): string[] =>
+    where.map(({ prop, value }, i) =>
+        value == null
+            ? `top.${prop} IS NULL`
+            : `toString(top.${prop}) = $where[${i}]`,
+    );
+const whereAll = (conditions: string[]) =>
+    conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "";
+
+const isInOneOf = (path: string, directories: string) =>
+    `any(dir IN ${directories} WHERE ${path} = dir OR ${path} STARTS WITH dir + '/')`;
 
 /** The edges on the way from the root of a commit to what the items are attached to. */
 function wayTo(catalog: Catalog, { entries }: Spec): Edge[] {
@@ -115,11 +172,11 @@ MATCH (root:${startKind} {hash: start})
 MATCH (root)-[up:${relTypes(wayTo(catalog, spec))}*0..]->(n)
 WHERE ${isOneOf("n", sources)} AND EXISTS { (n)-[:${entries[0].rel}]->() }
 WITH start, up, n LIMIT ${Number.MAX_SAFE_INTEGER}
-MATCH (n)-[e:${entries[0].rel}]->(top)
+MATCH (n)-[e:${entries[0].rel}]->(top)${whereAll(filters(spec))}
 ${
-    isByName(catalog, spec)
+    isByPath(catalog, spec)
         ? `WITH *, ${fold(spec, `reduce(at = '', r IN up | at + '/' + r.name) + CASE WHEN e.name STARTS WITH '/' THEN e.name ELSE '' END`)} AS at
-WHERE at = $under OR at STARTS WITH $under + '/'`
+WHERE ${isInOneOf("at", "$under")}`
         : ""
 }`;
 }
@@ -158,18 +215,25 @@ CALL {
 const startsAtRoot = (catalog: Catalog, { entries }: Spec) =>
     entries.some(({ from }) => catalog.inner(from).length > 0);
 
-/** Is the wanted directory only known from the names of the items? */
-const isByName = (catalog: Catalog, spec: Spec) =>
-    startsAtRoot(catalog, spec) && spec.under.length > 0;
+const ROOT: Step[] = [];
 
-/** The nodes to start from, by kind: the wanted directory in each commit. */
+/** The only directory that a list of items is read from: it has every path in one order. */
+const listedFrom = (catalog: Catalog, spec: Spec) =>
+    startsAtRoot(catalog, spec) || spec.under.length > 1 ? ROOT : spec.under[0];
+
+/** Is a list, or a count of what is attached to the root, about a part of what is read? */
+const isByPath = (catalog: Catalog, spec: Spec) =>
+    listedFrom(catalog, spec) === ROOT &&
+    spec.under.every((steps) => steps.length > 0);
+
+/** The nodes to start from: a directory in each commit. */
 async function startsOf(
     tx: ManagedTransaction,
     catalog: Catalog,
     spec: Spec,
+    steps: Step[],
     commits: string[],
 ): Promise<{ kind: string; hash: string | null }[]> {
-    const steps = startsAtRoot(catalog, spec) ? [] : spec.under;
     const resolved = await resolveAll(
         tx,
         catalog,
@@ -184,14 +248,11 @@ async function startsOf(
     );
 }
 
-const paramsOf = (spec: Spec) => {
-    const text = (value: string) =>
-        spec.ignoreCase ? value.toLowerCase() : value;
-    return {
-        path: spec.path.map(text),
-        under: text(spec.under.map(({ name }) => `/${name}`).join("")),
-    };
-};
+const paramsOf = ({ path, under, where, ignoreCase }: Spec) => ({
+    path: path.map((name) => (ignoreCase ? name.toLowerCase() : name)),
+    under: under.map((steps) => textOf(steps, ignoreCase)),
+    where: where.map(({ value }) => value ?? null),
+});
 
 export async function census(
     tx: ManagedTransaction,
@@ -203,15 +264,18 @@ export async function census(
     if (commits.length > MAX_COMMITS) {
         throw badInput(`At most ${MAX_COMMITS} commits`);
     }
-    const starts = await startsOf(
-        tx,
-        catalog,
-        spec,
-        commits.map(({ hash }) => hash),
-    );
+    const hashes = commits.map(({ hash }) => hash);
+    // By directory, then by commit
+    const starts: Awaited<ReturnType<typeof startsOf>>[] = [];
+    for (const steps of startsAtRoot(catalog, spec) ? [ROOT] : spec.under) {
+        starts.push(await startsOf(tx, catalog, spec, steps, hashes));
+    }
 
-    const refs = starts.filter((start): start is Ref => start.hash !== null);
-    const counts = await (isByName(catalog, spec) ? countPaths : countNodes)(
+    const refs = starts
+        .flat()
+        .filter((start): start is Ref => start.hash !== null);
+    const isPart = startsAtRoot(catalog, spec) && isByPath(catalog, spec);
+    const counts = await (isPart ? countPaths : countNodes)(
         tx,
         catalog,
         spec,
@@ -221,19 +285,24 @@ export async function census(
     const analyzed = await analyzedCommits(tx, catalog, spec.entries[0].to);
 
     const columns = commits.map((commit: CommitInfo, i) => {
-        const { kind, hash } = starts[i];
-        const found = counts.get(`${kind} ${hash}`) ?? new Map();
-        const values = [...found].map(([value, count]) => ({ value, count }));
+        const found = new Map<string | null, number>();
+        for (const { kind, hash } of starts.map((ofCommit) => ofCommit[i])) {
+            counts
+                .get(`${kind} ${hash}`)
+                ?.forEach((count, value) => add(found, value, count));
+        }
+        const values = [...found].flatMap(([value, count]) =>
+            value === null ? [] : [{ value, count }],
+        );
+        const without = found.get(null) ?? 0;
         return {
             commit,
             analyzed: analyzed.has(commit.hash),
-            total: values.reduce((sum, { count }) => sum + count, 0),
-            without: found.get(null) ?? 0,
-            values: values
-                .filter(({ value }) => value !== null)
-                .sort(
-                    (a, b) => b.count - a.count || (a.value < b.value ? -1 : 1),
-                ),
+            total: values.reduce((sum, { count }) => sum + count, without),
+            without,
+            values: values.sort(
+                (a, b) => b.count - a.count || (a.value < b.value ? -1 : 1),
+            ),
         };
     });
     if (columns.reduce((n, { values }) => n + values.length, 0) > MAX_COUNTS) {
@@ -333,12 +402,19 @@ MATCH (n:${kind} {hash: hash})`;
                 ({ to }) => sources.includes(to) && !isContainer(to),
             );
             const patterns = [
-                ...(sources.includes(kind) ? [`(n)-[:${rel}]->(top)`] : []),
+                ...(sources.includes(kind)
+                    ? [`(n)-[:${rel}]->(top)${whereAll(filters(spec))}`]
+                    : []),
                 ...(files.length > 0
                     ? [
-                          `(n)-[:${relTypes(files)}]->(file)-[:${rel}]->(top) WHERE ${isOneOf(
-                              "file",
-                              files.map(({ to }) => to),
+                          `(n)-[:${relTypes(files)}]->(file)-[:${rel}]->(top)${whereAll(
+                              [
+                                  isOneOf(
+                                      "file",
+                                      files.map(({ to }) => to),
+                                  ),
+                                  ...filters(spec),
+                              ],
                           )}`,
                       ]
                     : []),
@@ -404,10 +480,9 @@ function itemSelector(
     names: string[],
     name: string,
 ): string {
-    const above = startsAtRoot(catalog, spec) ? [] : spec.under;
     return formatSelector({
         steps: [
-            ...above,
+            ...listedFrom(catalog, spec),
             ...names.map((name) => ({ rel: null, name })),
             { rel: spec.entries[0].rel, name },
         ],
@@ -425,7 +500,8 @@ export async function censusItems(
     page: OffsetPage,
 ) {
     const hashes = await commitHashes(tx, [commit]);
-    const [start] = await startsOf(tx, catalog, spec, hashes);
+    const from = listedFrom(catalog, spec);
+    const [start] = await startsOf(tx, catalog, spec, from, hashes);
     if (!start.hash) return { items: [], next: null };
     const { records } = await tx.run(
         `${itemsQuery(catalog, spec, start.kind)}${valueQuery(spec)}
@@ -443,64 +519,6 @@ ORDER BY names, name, top.hash SKIP $skip LIMIT $limit`,
                 record.get("name"),
             ),
         })),
-    );
-}
-
-/** A directory of one commit that is a symlink in the other one, and where this leads */
-type Moved = { from: string; to: string };
-/** Of a commit, by path */
-type Top = { directories: Set<string>; files: Map<string, string> };
-
-const isIn = (path: string, directory: string) =>
-    path === directory || path.startsWith(`${directory}/`);
-
-/** The directory at a path, through symlinks: the hash of one is the SHA-1 of its target. */
-function follow(top: Top, path: string, hops = 0): string | null {
-    if (top.directories.has(path)) return path;
-    const hash = top.files.get(path);
-    if (!hash || hops === 8) return null;
-    const target = [...top.directories, ...top.files.keys()].find((to) =>
-        [to, posix.relative(posix.dirname(path), to) || "."].some(
-            (text) => createHash("sha1").update(text).digest("hex") === hash,
-        ),
-    );
-    return target === undefined ? null : follow(top, target, hops + 1);
-}
-
-/** Which directories are at two paths, as `/bin` before and after the merge of `/usr`? */
-async function movedDirectories(
-    tx: ManagedTransaction,
-    catalog: Catalog,
-    commits: string[],
-): Promise<Moved[]> {
-    const { root } = catalog;
-    const { kinds, edges } = catalog.below([root.to]);
-    const containers = kinds.filter((kind) => catalog.inner(kind).length > 0);
-    // shortcut: links and targets have at most two names, read more levels when
-    // a distribution moves a deeper directory
-    const { records } = await tx.run(
-        `
-UNWIND $commits AS commit
-MATCH (:Commit {hash: commit})-[:${root.rel}]->(root:${root.to})
-MATCH (root)-[up:${relTypes(edges)}*1..2]->(n)
-RETURN commit, reduce(at = '', r IN up | at + '/' + r.name) AS path, ${isOneOf("n", containers)} AS isDirectory, n.hash AS hash`,
-        { commits },
-    );
-    const tops = commits.map((commit) => {
-        const top: Top = { directories: new Set(), files: new Map() };
-        for (const record of records) {
-            if (record.get("commit") !== commit) continue;
-            const path = record.get("path");
-            if (record.get("isDirectory")) top.directories.add(path);
-            else top.files.set(path, record.get("hash"));
-        }
-        return top;
-    });
-    return tops.flatMap((top, i) =>
-        [...tops[1 - i].directories].flatMap((from) => {
-            const to = follow(top, from);
-            return to === null || to === from ? [] : [{ from, to }];
-        }),
     );
 }
 
@@ -524,7 +542,7 @@ CALL oswatcher.diffTreesRecursive('${kind}', $starts[0], $starts[1], '', $kinds,
 YIELD status, path, old_props, new_props
 WHERE status = 'MOD' OR any(dir IN $moved WHERE path STARTS WITH dir.from + '/' OR path STARTS WITH dir.to + '/')
 UNWIND [[0, old_props.hash], [1, new_props.hash]] AS version
-MATCH (n:${files} {hash: version[1]})-[e:${spec.entries[0].rel}]->(top)${valueQuery(spec)}
+MATCH (n:${files} {hash: version[1]})-[e:${spec.entries[0].rel}]->(top)${whereAll(filters(spec))}${valueQuery(spec)}
 WITH CASE path WHEN '' THEN [] ELSE split(substring(path, 1), '/') END AS names, e.name AS name, version[0] AS side, value`;
 }
 
@@ -536,9 +554,8 @@ WITH CASE path WHEN '' THEN [] ELSE split(substring(path, 1), '/') END AS names,
 const joinMoved = (spec: Spec) => `
 WITH *, reduce(path = '', n IN names | path + '/' + n) + CASE WHEN name STARTS WITH '/' THEN name ELSE '' END AS at,
      size(olds) > 0 AND size(news) > 0 AS isPaired
-WITH *, CASE WHEN isPaired THEN at ELSE reduce(path = at, dir IN $moved |
-     CASE WHEN path STARTS WITH dir.from + '/' THEN dir.to + substring(path, size(dir.from)) ELSE path END) END AS place
-WHERE ${fold(spec, "place")} = $within OR ${fold(spec, "place")} STARTS WITH $within + '/'
+WITH *, CASE WHEN isPaired THEN at ELSE ${movedPath("at")} END AS place
+WHERE ${isInOneOf(fold(spec, "place"), "$within")}
 WITH * ORDER BY names, name
 WITH place, isPaired, CASE WHEN name STARTS WITH '/' THEN '' ELSE name END AS item,
      reduce(all = [], some IN collect(olds) | all + some) AS olds,
@@ -559,18 +576,29 @@ export async function censusChanges(
     const { under } = paramsOf(asked);
     const text = (path: string) =>
         asked.ignoreCase ? path.toLowerCase() : path;
-    const allMoved = await movedDirectories(tx, catalog, commits);
-    const within = allMoved.reduce(
-        (path, { from, to }) =>
-            isIn(path, text(from)) ? text(to) + path.slice(from.length) : path,
-        under,
+    const roots = await startsOf(tx, catalog, asked, ROOT, commits);
+    const allMoved = await movedDirectories(
+        tx,
+        catalog,
+        roots.flatMap(({ hash }) => hash ?? []),
     );
-    const moved = allMoved.filter(
-        ({ to }) => isIn(text(to), within) || isIn(within, text(to)),
+    const within = under.map((directory) =>
+        allMoved.reduce(
+            (path, { from, to }) =>
+                isIn(path, text(from))
+                    ? text(to) + path.slice(from.length)
+                    : path,
+            directory,
+        ),
     );
-    // What was elsewhere is not below the wanted directory: read all, then filter
-    const spec = moved.length > 0 ? { ...asked, under: [] } : asked;
-    const starts = await startsOf(tx, catalog, spec, commits);
+    const moved = allMoved.filter(({ to }) =>
+        within.some((path) => isIn(text(to), path) || isIn(path, text(to))),
+    );
+    // What was elsewhere is not below the wanted directories: read all, then filter
+    const isJoined = moved.length > 0 || under.length > 1;
+    const spec = isJoined ? { ...asked, under: [ROOT] } : asked;
+    const from = listedFrom(catalog, spec);
+    const starts = await startsOf(tx, catalog, spec, from, commits);
     const [before, after] = starts;
     const compared =
         before.hash && after.hash && before.kind === after.kind
@@ -585,7 +613,7 @@ WITH names, name, side, coalesce('=' + value, '') AS value
 ORDER BY value
 WITH names, name,
      collect(CASE side WHEN 0 THEN value END) AS olds,
-     collect(CASE side WHEN 1 THEN value END) AS news${moved.length > 0 ? joinMoved(spec) : ""}
+     collect(CASE side WHEN 1 THEN value END) AS news${isJoined ? joinMoved(spec) : ""}
 WITH names, name, [v IN olds WHERE NOT v IN news][0] AS old, [v IN news WHERE NOT v IN olds][0] AS new
 WHERE old IS NOT NULL AND new IS NOT NULL`;
     const params = {
