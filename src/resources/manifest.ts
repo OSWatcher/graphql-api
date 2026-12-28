@@ -16,7 +16,7 @@ const ManifestSchema = z.object({
                 Identifier,
                 z.object({
                     type: z.enum(["string", "int"]),
-                    format: z.enum(["hex", "json"]).optional(),
+                    format: z.enum(["hex", "json", "flag"]).optional(),
                 }),
             ),
         }),

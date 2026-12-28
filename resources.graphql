@@ -299,7 +299,7 @@ type ManifestProp {
     name: String!
     "string or int"
     type: String!
-    "hex or json: a display hint, the value is sent as stored"
+    "hex, json or flag (0 or 1): a display hint, the value is sent as stored"
     format: String
 }
 

@@ -8,7 +8,7 @@ CREATE CONSTRAINT IF NOT EXISTS FOR (n:ToyFlags) REQUIRE n.hash IS UNIQUE;
 
 UNWIND [
   {name: "privileged", version: 1, json: '{"name":"privileged","version":1,"kinds":{"PrivilegedFile":{"props":{"mode":{"type":"string"},"uid":{"type":"int"},"gid":{"type":"int"},"caps":{"type":"string"}}}},"edges":[{"from":"Tree","rel":"HAS_PRIVILEGED_FILE","to":"PrivilegedFile","display":"table","title":"Privileged files"}]}'},
-  {name: "toyflags", version: 1, json: '{"name":"toyflags","version":1,"kinds":{"ToyFlags":{"props":{"pie":{"type":"int"},"relro":{"type":"string"}}}},"edges":[{"from":"Blob","rel":"HAS_TOY_FLAGS","to":"ToyFlags"}]}'}
+  {name: "toyflags", version: 1, json: '{"name":"toyflags","version":1,"kinds":{"ToyFlags":{"props":{"pie":{"type":"int","format":"flag"},"relro":{"type":"string"}}}},"edges":[{"from":"Blob","rel":"HAS_TOY_FLAGS","to":"ToyFlags"}]}'}
 ] AS row
 MERGE (m:Manifest {name: row.name}) SET m += row;
 

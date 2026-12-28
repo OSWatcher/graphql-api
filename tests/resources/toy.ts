@@ -15,7 +15,12 @@ export const TOY = {
     version: 2,
     kinds: {
         Box: { props: {} },
-        Ball: { props: { size: { type: "int", format: "hex" } } },
+        Ball: {
+            props: {
+                size: { type: "int", format: "hex" },
+                is_new: { type: "int", format: "flag" },
+            },
+        },
         Tag: { props: {} },
     },
     edges: [
