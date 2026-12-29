@@ -21,7 +21,6 @@ export async function provenancePage(
     const { records } = await tx.run(
         `
 MATCH (n:${kind} {hash: $hash})
-WITH n
 ${waysUp(catalog, edges)}
 WITH up, c SKIP $skip LIMIT $limit
 RETURN properties(c) AS commit, ${STEPS} AS up`,

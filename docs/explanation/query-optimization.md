@@ -123,7 +123,9 @@ RETURN ...
 ## Related Neo4j Features
 
 - **Query hints**: `USING JOIN ON` or `USING SCAN` can sometimes help, but `CALL {}` is more reliable
-- **LIMIT early**: Adding `LIMIT` can force linear execution, but changes semantics
+- **LIMIT early**: `WITH n LIMIT 9007199254740991` keeps every row, and the planner cannot reorder what is before and after it.
+  The ways up from a node (`waysUp` in `src/resources/references.ts`) need it: without it, 25 nodes picked by a property were
+  joined to the whole tree of 2,704 commits, which ran out of memory after 75 s instead of taking 0.6 s
 - **apoc.cypher.run**: Similar isolation effect but with more overhead
 
 ## References

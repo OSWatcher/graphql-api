@@ -2,8 +2,9 @@ import { ManagedTransaction } from "neo4j-driver";
 import { CommitInfo, CommitRange, commitsInRange } from "./commits.js";
 import { ChangeStatus } from "./diff.js";
 import { badInput } from "./errors.js";
+import { follow } from "./identity.js";
 import { Catalog } from "./manifest.js";
-import { fetchNodes, NodeVersion, Ref, resolveAll, Resolved } from "./nodes.js";
+import { fetchNodes, NodeVersion, Ref, Resolved } from "./nodes.js";
 import { OffsetPage } from "./page.js";
 import { parseSelector } from "./selector.js";
 
@@ -65,16 +66,19 @@ export async function historyPage(
         throw badInput("The selector must end with a name to have a history");
     }
     const commits = (await commitsInRange(tx, args.range)).reverse();
-    const found = await resolveAll(
-        tx,
-        catalog,
-        commits.map(({ hash }) => ({
-            commit: hash,
-            selector,
-            kind: args.kind,
-        })),
-        args.ignoreCase,
-    );
+    const found = (
+        await follow(
+            tx,
+            catalog,
+            commits.map(({ hash }) => hash),
+            { selector, kind: args.kind },
+            args.ignoreCase,
+        )
+    ).map(({ state, nodes }) => ({
+        state,
+        // Of several versions side by side, the highest one
+        nodes: nodes[0]?.at ? nodes.slice(0, 1) : nodes,
+    }));
     const { items, next } = page.of(
         changes(commits, found)
             .filter(({ status }) => args.status?.includes(status) ?? true)

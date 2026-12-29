@@ -207,6 +207,11 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
         });
     });
 
+    it("entry points: what a commit has something of", async () => {
+        const { entryPoints } = await query('{ entryPoints(commit: "tiny") }');
+        expect(entryPoints).toEqual(["HAS_INI"]);
+    });
+
     describe("diff", () => {
         const diff = (base: string, target: string, more = "") =>
             pages(
@@ -818,6 +823,52 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
                 });
             });
 
+            it("in the branches and with the values that the manifest says", async () => {
+                const { references } = await query(
+                    `{ references(of: {kind: "ToyCard", hash: "card"}) { title tone current branch commitCount first { commit { name } } last { commit { name } } } }`,
+                );
+                const at = (name: string) => ({ commit: { name } });
+                expect(references).toEqual([
+                    {
+                        // An update had a copy before the list was published, and still has it
+                        title: "Copied",
+                        tone: null,
+                        current: true,
+                        branch: "tiny-1.0",
+                        commitCount: 4,
+                        first: at("KB-0001"),
+                        last: at("list-1"),
+                    },
+                    {
+                        title: "Accepted",
+                        tone: "neutral",
+                        current: true,
+                        branch: "tiny-1.0",
+                        commitCount: 3,
+                        first: at("KB-0001"),
+                        last: at("KB-0003"),
+                    },
+                    {
+                        title: "Recalled",
+                        tone: null,
+                        current: false,
+                        branch: "lists/recalls",
+                        commitCount: 1,
+                        first: at("list-1"),
+                        last: at("list-1"),
+                    },
+                    {
+                        title: "Refused",
+                        tone: null,
+                        current: true,
+                        branch: "lists/recalls",
+                        commitCount: 1,
+                        first: at("list-2"),
+                        last: at("list-2"),
+                    },
+                ]);
+            });
+
             it("to nothing", async () => {
                 expect(
                     await references(`kind: "ToyFlags", hash: "bare"`),
@@ -858,6 +909,107 @@ const PORT = `${APP}::HAS_INI/ini/server/port`;
             expect(keys.map(([branch]: any) => branch)).toEqual(
                 keys.map(([branch]: any) => branch).sort(),
             );
+        });
+
+        it("lifespans: only the nodes with some words", async () => {
+            const { lifespans } = await query(
+                `{ lifespans(kind: "ToyFlags", words: ["ARTI"]) { isComplete items { node { hash } } } }`,
+            );
+            expect(lifespans.isComplete).toBe(true);
+            expect(
+                new Set(lifespans.items.map(({ node }: any) => node.hash)),
+            ).toEqual(new Set(["soft"]));
+        });
+
+        describe("an item whose file is named after its version", () => {
+            const AT = "/pkgs/demo_1.10::HAS_TOY_PACKAGE/demo";
+            const OLD = "/pkgs/demo_1.9::HAS_TOY_PACKAGE/demo";
+            const RANGE = 'range: {startRef: "packages"}';
+            const cells = async (rows: string) =>
+                (
+                    await query(
+                        `{ matrix(${rows}, ${RANGE}) { containerIn rows { distinctHashes cells { state selector props others { props } } } } }`,
+                    )
+                ).matrix;
+            const nothing = { selector: null, props: null, others: [] };
+            const found = (props: object, more = {}) => ({
+                ...nothing,
+                state: "FOUND",
+                props,
+                ...more,
+            });
+
+            it("is followed, the highest version first", async () => {
+                const demo = (version: string) => ({
+                    name: "demo",
+                    arch: "amd",
+                    version,
+                });
+                const { rows } = await cells(`rows: [{selector: "${AT}"}]`);
+                expect(rows).toEqual([
+                    {
+                        distinctHashes: 3,
+                        cells: [
+                            found(demo("1.9"), { selector: OLD }),
+                            found(demo("1.10"), {
+                                others: [{ props: demo("1.9") }],
+                            }),
+                            found(demo("1.10")),
+                            { ...nothing, state: "NOT_EXTRACTED" },
+                            { ...nothing, state: "ABSENT" },
+                        ],
+                    },
+                ]);
+            });
+
+            it("with what is below it", async () => {
+                const below = await cells(`rows: [{selector: "${AT}/item"}]`);
+                expect(below.rows[0].cells.slice(0, 2)).toEqual([
+                    found({ size: 9 }, { selector: `${OLD}/item` }),
+                    found({ size: 10 }, { others: [{ props: { size: 9 } }] }),
+                ]);
+                const content = await cells(`childrenOf: "${AT}"`);
+                expect(content.containerIn).toBe(3);
+                expect(content.rows[0].cells.slice(0, 2)).toEqual([
+                    found({ size: 9 }, { selector: `${OLD}/item` }),
+                    found({ size: 10 }),
+                ]);
+            });
+
+            it("in its history", async () => {
+                const { history } = await query(
+                    `{ history(selector: "${AT}", ${RANGE}) { items { status commit { name } before { props } after { props } } } }`,
+                );
+                expect(
+                    history.items.map((i: any) => [
+                        i.commit.name,
+                        i.status,
+                        i.before?.props.version,
+                        i.after?.props.version,
+                    ]),
+                ).toEqual([
+                    ["pack-5", "REMOVED", "1.10", undefined],
+                    ["pack-2", "MODIFIED", "1.9", "1.10"],
+                    ["pack-1", "ADDED", undefined, "1.9"],
+                ]);
+            });
+
+            it("in commits that do not have the asked version", async () => {
+                const { matrix } = await query(
+                    `{ matrix(rows: [{selector: "${AT}"}], commits: ["pack-1", "pack-4"]) { rows { cells { state selector } } } }`,
+                );
+                expect(matrix.rows[0].cells).toEqual([
+                    { state: "FOUND", selector: OLD },
+                    { state: "NOT_EXTRACTED", selector: null },
+                ]);
+            });
+
+            it("not when nothing has this name", async () => {
+                const { rows } = await cells(
+                    `rows: [{selector: "/pkgs/demo_7::HAS_TOY_PACKAGE/demo"}]`,
+                );
+                expect(rows[0].distinctHashes).toBe(0);
+            });
         });
 
         describe("census", () => {

@@ -38,7 +38,13 @@ type Query {
         after: String
     ): ChildPage
 
-    "Where the resources of a commit are: one item per node of its filesystem and entry point"
+    "The entry points that attach something to the filesystem of a commit, in the order of the manifests"
+    entryPoints(commit: String!): [String!]!
+
+    """
+    Where the resources of a commit are: one item per node of its filesystem and entry point. Each page reads the
+    whole filesystem again, and looks for every entry point on every file when there is no `rel`
+    """
     resources(
         commit: String!
         rel: String
@@ -74,6 +80,7 @@ type Query {
     """
     The commits where what a selector leads to changed, newest first. Commits where the file is there
     but was never analyzed are left out: they tell nothing.
+    An item whose manifest says what identifies it is followed when its file has another name
     """
     history(
         selector: String!
@@ -166,9 +173,15 @@ type Query {
 
     """
     Every node of a kind, once per branch that has it, with its first and last commit there. By branch,
-    then by first commit. For the kinds with few nodes: it is refused when they are in too many places
+    then by first commit. Nothing is listed when they are in too many places: `words` keeps some of them
     """
-    lifespans(kind: String!, first: Int! = 100, after: String): LifespanPage!
+    lifespans(
+        kind: String!
+        "Only the nodes that have each of these in one of their texts. Case-insensitive"
+        words: [String!]! = []
+        first: Int! = 100
+        after: String
+    ): LifespanPage!
 
     "Search the names of the nodes in a range of commits. See `searchNamesStream` for more results than a page"
     searchNames(input: SearchNamesInput!, first: Int! = 100): NameMatchPage!
@@ -327,7 +340,10 @@ type ManifestProp {
     name: String!
     "string or int"
     type: String!
-    "hex, json or flag (0 or 1): a display hint, the value is sent as stored"
+    """
+    A display hint, the value is sent as stored: hex, json, flag (0 or 1), path (of a file of the same commit)
+    or sibling (the name of an item next to this one)
+    """
     format: String
     "Where `references` looks for the same value"
     refs: [ManifestRef!]!
@@ -503,6 +519,13 @@ type MatrixCell {
     kind: String
     hash: String
     props: JSON
+    "Where it is, when it is not the selector of the row: a file whose name changes with the version of the item"
+    selector: String
+    """
+    What else is there: the other nodes of the same name, or the older versions of an item whose manifest says
+    what identifies it. The cell is the newest one
+    """
+    others: [NodeVersion!]!
     "See the query `references`. For pages with at most 1000 different nodes"
     references: [Reference!]
 }
@@ -574,15 +597,17 @@ type Reference {
     prop: String!
     value: String!
     title: String!
+    "`neutral` when it is not a warning"
+    tone: String
     "Which kind of node has the same value"
     targetKind: String!
-    "The first place of such a node, by date of the commit"
+    "The first place of such a node, by date of the commit. In the branches where the manifest says to look for it"
     first: Occurrence!
     "The branch of this first commit"
     branch: String!
     last: Occurrence!
     commitCount: Int!
-    "Whether the last commit of a branch still has one"
+    "Whether the last commit of one of these branches still has one"
     current: Boolean!
 }
 
@@ -603,6 +628,8 @@ type Lifespan {
 }
 
 type LifespanPage {
+    "False when these nodes are in too many places: nothing is listed"
+    isComplete: Boolean!
     items: [Lifespan!]!
     next: String
 }

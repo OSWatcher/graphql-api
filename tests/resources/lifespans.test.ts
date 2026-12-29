@@ -1,5 +1,9 @@
 import { expect, it } from "@jest/globals";
-import { branchOfCommits, CommitInfo } from "../../src/resources/commits.js";
+import {
+    branchOfCommits,
+    CommitInfo,
+    commitsOfBranches,
+} from "../../src/resources/commits.js";
 import { livesOf } from "../../src/resources/lifespans.js";
 
 it("gives a commit to the main branch, not to the updates that continue it", () => {
@@ -27,6 +31,26 @@ it("gives a commit to the main branch, not to the updates that continue it", () 
         y: "updates",
         z: "updates",
     });
+});
+
+it("tells the commits of some branches, and the last ones", () => {
+    const graph = {
+        branches: [
+            { name: "lists/a", head: "b" },
+            { name: "lists/b", head: "x" },
+            { name: "main", head: "c" },
+        ],
+        previous: new Map([
+            ["a", null],
+            ["b", "a"],
+            ["c", "b"],
+            ["x", "a"],
+        ]),
+    };
+    const { all, heads } = commitsOfBranches(graph, "lists/");
+    expect([...all].sort()).toEqual(["a", "b", "x"]);
+    expect([...heads]).toEqual(["b", "x"]);
+    expect(commitsOfBranches(graph, "").all.size).toBe(4);
 });
 
 it("finds the first and last commit by date, in each branch", () => {

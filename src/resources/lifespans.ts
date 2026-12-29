@@ -16,6 +16,7 @@ import {
 
 /** Every place of every node of a kind is read, even for one page */
 const MAX_PLACES = 200_000;
+const MAX_WORDS = 20;
 
 export type Life = {
     hash: string;
@@ -76,13 +77,24 @@ export function livesOf(
         );
 }
 
+/** Cypher: only the nodes that have each of `$words` in a text. There can be 300,000 to read, with 30 numbers each */
+function hasWords(catalog: Catalog, kind: string): string {
+    const texts = Object.entries(
+        catalog.manifestOf(kind).kinds[kind].props,
+    ).flatMap(([prop, { type }]) => (type === "string" ? `n.${prop}` : []));
+    return `WHERE all(word IN $words WHERE any(text IN [${texts.join(", ")}]
+      WHERE toLower(text) CONTAINS toLower(word)))`;
+}
+
 /** Every node of a kind, with when and where each branch has it. */
 export async function lifespansPage(
     tx: ManagedTransaction,
     catalog: Catalog,
     kind: string,
+    words: string[],
     page: OffsetPage,
 ): Promise<{
+    isComplete: boolean;
     items: (Life & {
         partialCount: number;
         node: NodeVersion;
@@ -90,16 +102,25 @@ export async function lifespansPage(
     })[];
     next: string | null;
 }> {
+    if (words.length > MAX_WORDS) throw badInput(`At most ${MAX_WORDS} words`);
     const edges = catalog.above(catalog.kind(kind));
+    const tooMany = { isComplete: false, items: [], next: null };
+    if (words.length === 0) {
+        // Neo4j knows it without reading them, and each one is in a place
+        const { records } = await tx.run(
+            `MATCH (n:${kind}) RETURN count(n) AS count`,
+        );
+        if (records[0]?.get("count") > MAX_PLACES) return tooMany;
+    }
     const found = await tx.run(
         `
-MATCH (n:${kind})
+MATCH (n:${kind}) ${words.length > 0 ? hasWords(catalog, kind) : ""}
 ${waysUp(catalog, edges)}
 RETURN n.hash AS hash, c.hash AS commit, ${STEPS} AS up LIMIT $limit`,
-        { limit: neo4j.int(MAX_PLACES + 1) },
+        { words, limit: neo4j.int(MAX_PLACES + 1) },
     );
     if (found.records.length > MAX_PLACES) {
-        throw badInput("There are too many places of this kind to list them");
+        return tooMany;
     }
     const { commits, owners } = await commitGraph(tx);
     const analyzed = await analyzedCommits(tx, catalog, kind);
@@ -132,6 +153,7 @@ RETURN n.hash AS hash, c.hash AS commit, ${STEPS} AS up LIMIT $limit`,
     const nodes = await fetchNodes(tx, catalog, refs);
     const references = await referencesOf(tx, catalog, refs);
     return {
+        isComplete: true,
         items: items.map((life, i) => ({
             ...life,
             partialCount: partial.get(life.branch) ?? 0,

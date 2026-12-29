@@ -14,6 +14,7 @@ import {
 import {
     childEdges,
     countChildren,
+    entryPointsOf,
     listChildren,
     listResources,
 } from "./children.js";
@@ -164,6 +165,12 @@ export function createResourceSchema(driver: Driver): GraphQLSchema {
                                     ),
                                 ),
                         };
+                    }),
+
+                entryPoints: (_: unknown, args: { commit: string }) =>
+                    inGraph(async (tx, catalog) => {
+                        const [commit] = await commitHashes(tx, [args.commit]);
+                        return entryPointsOf(tx, catalog, commit);
                     }),
 
                 resources: (
@@ -349,10 +356,13 @@ export function createResourceSchema(driver: Driver): GraphQLSchema {
                         return (await referencesOf(tx, catalog, [node]))[0];
                     }),
 
-                lifespans: (_: unknown, args: PageArgs & { kind: string }) => {
+                lifespans: (
+                    _: unknown,
+                    args: PageArgs & { kind: string; words: string[] },
+                ) => {
                     const page = new OffsetPage(args.first, args.after);
                     return inGraph((tx, catalog) =>
-                        lifespansPage(tx, catalog, args.kind, page),
+                        lifespansPage(tx, catalog, args.kind, args.words, page),
                     );
                 },
 

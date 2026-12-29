@@ -1,6 +1,12 @@
 import neo4j, { ManagedTransaction } from "neo4j-driver";
-import { commitGraph, CommitInfo, toCommit } from "./commits.js";
-import { Catalog, Edge } from "./manifest.js";
+import {
+    CommitGraph,
+    commitGraph,
+    CommitInfo,
+    commitsOfBranches,
+    toCommit,
+} from "./commits.js";
+import { Catalog, Edge, PropRef } from "./manifest.js";
 import { Ref, relTypes } from "./nodes.js";
 import type { Occurrence } from "./provenance.js";
 import { formatSelector } from "./selector.js";
@@ -14,6 +20,7 @@ export type Reference = {
     prop: string;
     value: string;
     title: string;
+    tone?: string;
     targetKind: string;
     first: Occurrence;
     last: Occurrence;
@@ -23,11 +30,8 @@ export type Reference = {
 };
 
 /** A property with a value that something may refer to */
-type Mention = Pick<
-    Reference,
-    "names" | "kind" | "prop" | "value" | "title" | "targetKind"
-> & {
-    targetProp: string;
+type Mention = Pick<Reference, "names" | "kind" | "prop" | "value"> & {
+    ref: PropRef;
 };
 
 export type Step = { from: string[]; rel: string; name: string };
@@ -49,8 +53,12 @@ export const selectorOf = (up: Step[], edges: Edge[]) =>
         collection: null,
     });
 
-/** `MATCH` of every way from a node `n` up to the commits `c`, and its steps */
+/**
+ * `MATCH` of every way from a node `n` up to the commits `c`, and its steps. Without LIMIT the planner may
+ * start from every commit instead: docs/explanation/query-optimization.md
+ */
 export const waysUp = (catalog: Catalog, edges: Edge[]) => `
+WITH * LIMIT ${Number.MAX_SAFE_INTEGER}
 ${
     edges.length > 0
         ? `MATCH (n)<-[up:${relTypes(edges)}*0..]-(root:${catalog.root.to})`
@@ -95,9 +103,7 @@ RETURN hash, [r IN down | r.name] AS names, labels(n) AS labels, properties(n) A
                       kind,
                       prop,
                       value: String(props[prop]),
-                      title: ref.title,
-                      targetKind: ref.kind,
-                      targetProp: ref.prop,
+                      ref,
                   },
         );
         mentions.set(hash, [...(mentions.get(hash) ?? []), ...found]);
@@ -107,23 +113,38 @@ RETURN hash, [r IN down | r.name] AS names, labels(n) AS labels, properties(n) A
 
 type Life = Pick<Reference, "first" | "last" | "commitCount" | "current">;
 
-/** In which commits a kind has a node with each value. The values nothing has are left out. */
+/** In which commits something has each value, where the reference looks for it. The values nothing has are left out. */
 async function livesOf(
     tx: ManagedTransaction,
     catalog: Catalog,
-    kind: string,
-    prop: string,
+    graph: CommitGraph,
+    { kind, prop, branches = "", where }: PropRef,
     values: string[],
 ): Promise<Map<string, Life>> {
     const edges = catalog.above(kind);
+    const { all, heads } = commitsOfBranches(graph, branches);
     const { records } = await tx.run(
         `
 MATCH (n:${kind}) WHERE toString(n.${prop}) IN $values
+${Object.keys(where)
+    .map((name) => `AND toString(n.${name}) = $where.${name}`)
+    .join("\n")}
 ${waysUp(catalog, edges)}
+${branches ? "WHERE c.hash IN $commits" : ""}
 WITH toString(n.${prop}) AS value, c, head(collect(${STEPS})) AS up
-RETURN value, properties(c) AS commit, up, EXISTS { (:Branch)-[:TRACKS_COMMIT]->(c) } AS isHead
+RETURN value, properties(c) AS commit, up
 ORDER BY c.date, c.name LIMIT $limit`,
-        { values, limit: neo4j.int(MAX_PLACES) },
+        {
+            values,
+            where: Object.fromEntries(
+                Object.entries(where).map(([name, value]) => [
+                    name,
+                    String(value),
+                ]),
+            ),
+            commits: branches ? [...all] : [],
+            limit: neo4j.int(MAX_PLACES),
+        },
     );
     const lives = new Map<string, Life>();
     for (const record of records) {
@@ -136,11 +157,15 @@ ORDER BY c.date, c.name LIMIT $limit`,
             first: life?.first ?? place,
             last: place,
             commitCount: (life?.commitCount ?? 0) + 1,
-            current: record.get("isHead") || (life?.current ?? false),
+            current: heads.has(place.commit.hash) || (life?.current ?? false),
         });
     }
     return lives;
 }
+
+/** Where a reference looks: many properties have the same one */
+const targetOf = ({ kind, prop, branches, where }: PropRef) =>
+    JSON.stringify([kind, prop, branches, where]);
 
 /** What refers to each node, or to something below it, the oldest first. In the order of `refs`. */
 export async function referencesOf(
@@ -156,35 +181,36 @@ export async function referencesOf(
             await mentionsOf(tx, catalog, kind, [...new Set(hashes)]),
         );
     }
-    const wanted = new Map<string, Mention[]>();
+    const wanted = new Map<string, { ref: PropRef; values: Set<string> }>();
     for (const mentions of byKind.values()) {
-        for (const mention of [...mentions.values()].flat()) {
-            const target = `${mention.targetKind} ${mention.targetProp}`;
-            const others = wanted.get(target);
-            if (others) others.push(mention);
-            else wanted.set(target, [mention]);
+        for (const { ref, value } of [...mentions.values()].flat()) {
+            const target = targetOf(ref);
+            const known = wanted.get(target);
+            if (known) known.values.add(value);
+            else wanted.set(target, { ref, values: new Set([value]) });
         }
     }
-    const lives = new Map<string, Map<string, Life>>();
-    for (const [target, mentions] of wanted) {
-        const { targetKind, targetProp } = mentions[0];
-        const values = [...new Set(mentions.map(({ value }) => value))];
-        lives.set(
-            target,
-            await livesOf(tx, catalog, targetKind, targetProp, values),
-        );
-    }
     if (wanted.size === 0) return refs.map(() => []);
-    const { owners } = await commitGraph(tx);
+    const graph = await commitGraph(tx);
+    const lives = new Map<string, Map<string, Life>>();
+    for (const [target, { ref, values }] of wanted) {
+        lives.set(target, await livesOf(tx, catalog, graph, ref, [...values]));
+    }
     return refs.map(({ kind, hash }) =>
         (byKind.get(kind)!.get(hash) ?? [])
-            .flatMap(({ targetProp, ...mention }) => {
-                const life = lives
-                    .get(`${mention.targetKind} ${targetProp}`)!
-                    .get(mention.value);
+            .flatMap(({ ref, ...mention }) => {
+                const life = lives.get(targetOf(ref))!.get(mention.value);
                 if (!life) return [];
-                const branch = owners.get(life.first.commit.hash) ?? "";
-                return { ...mention, ...life, branch };
+                const branch = graph.owners.get(life.first.commit.hash) ?? "";
+                const { title, tone, kind: targetKind } = ref;
+                return {
+                    ...mention,
+                    title,
+                    tone,
+                    targetKind,
+                    ...life,
+                    branch,
+                };
             })
             .sort((a, b) => compareDates(a.first.commit, b.first.commit)),
     );

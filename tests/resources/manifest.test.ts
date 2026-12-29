@@ -112,6 +112,7 @@ describe("Catalog", () => {
                 { kind: "Ball", prop: "size", title },
                 { kind: "Ball", prop: "color", title },
                 { kind: "Marble", prop: "size", title },
+                { kind: "Ball", prop: "size", title, where: { color: "red" } },
             ],
         };
         const withRefs = buildCatalog([
@@ -125,7 +126,10 @@ describe("Catalog", () => {
             }),
         ]);
         expect(withRefs.refs("Notice")).toEqual([
-            { prop: "id", ref: { kind: "Ball", prop: "size", title } },
+            {
+                prop: "id",
+                ref: { kind: "Ball", prop: "size", title, where: {} },
+            },
         ]);
         expect(withRefs.refs("Ball")).toEqual([]);
         expect(() =>
@@ -145,6 +149,26 @@ describe("Catalog", () => {
                 }),
             ),
         ).toThrow();
+    });
+
+    it("wants an identity made of the properties of the item", () => {
+        const identified = (edge: number, identity: string[]) =>
+            json({
+                ...TOY,
+                edges: TOY.edges.map((e, i) =>
+                    i === edge ? { ...e, to: "Ball", identity } : e,
+                ),
+            });
+        expect(
+            parseManifest(identified(0, ["size"])).edges[0].identity,
+        ).toEqual(["size"]);
+        expect(() => parseManifest(identified(0, ["color"]))).toThrow(
+            "identity",
+        );
+        // Not an entry point
+        expect(() => parseManifest(identified(3, ["size"]))).toThrow(
+            "identity",
+        );
     });
 
     it("only shows the declared properties", () => {

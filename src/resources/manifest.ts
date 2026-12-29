@@ -16,13 +16,23 @@ const ManifestSchema = z.object({
                 Identifier,
                 z.object({
                     type: z.enum(["string", "int"]),
-                    format: z.enum(["hex", "json", "flag"]).optional(),
+                    format: z
+                        .enum(["hex", "json", "flag", "path", "sibling"])
+                        .optional(),
                     refs: z
                         .array(
                             z.object({
                                 kind: Identifier,
                                 prop: Identifier,
                                 title: z.string().min(1),
+                                tone: z.enum(["neutral"]).optional(),
+                                branches: z.string().min(1).optional(),
+                                where: z
+                                    .record(
+                                        Identifier,
+                                        z.union([z.string(), z.number().int()]),
+                                    )
+                                    .default({}),
                             }),
                         )
                         .default([]),
@@ -37,6 +47,7 @@ const ManifestSchema = z.object({
             to: Identifier,
             display: z.string().min(1).optional(),
             title: z.string().min(1).optional(),
+            identity: z.array(Identifier).min(1).optional(),
         }),
     ),
 });
@@ -72,15 +83,27 @@ export function parseManifest(json: string): Manifest {
             throw new Error(`${name}: ${kind} is not a resource kind`);
         }
     }
-    for (const { from, rel, to, entryPoint, display, title } of edges) {
-        const edge = `${name}: ${from} -[${rel}]-> ${to}`;
+    for (const edge of edges) {
+        const { from, rel, to, entryPoint, display, title, identity } = edge;
+        const text = `${name}: ${from} -[${rel}]-> ${to}`;
         if (!Object.hasOwn(kinds, to)) {
-            throw new Error(`${edge}: unknown kind ${to}`);
+            throw new Error(`${text}: unknown kind ${to}`);
         }
         // An entry point without them is an attribute of the node (a MIME type)
         if (!!display !== !!title || (display && !entryPoint)) {
             throw new Error(
-                `${edge}: only an entry point has a display and a title, and it has both or none`,
+                `${text}: only an entry point has a display and a title, and it has both or none`,
+            );
+        }
+        if (
+            identity &&
+            !(
+                entryPoint &&
+                identity.every((prop) => Object.hasOwn(kinds[to].props, prop))
+            )
+        ) {
+            throw new Error(
+                `${text}: the identity of an entry point is made of properties of ${to}`,
             );
         }
     }
@@ -162,6 +185,11 @@ export class Catalog {
         );
     }
 
+    /** Every edge of an entry point, by its relationship. */
+    entriesOf(rel: string): Edge[] {
+        return this.entries.filter((edge) => edge.rel === rel);
+    }
+
     /** The entry points to browse. The others are attributes of the node. */
     collections(kind: string): Edge[] {
         return this.entryPoints(kind).filter((edge) => edge.display);
@@ -207,7 +235,11 @@ export class Catalog {
         const declared = this.owners.get(kind)?.kinds[kind].props ?? {};
         return Object.entries(declared).flatMap(([prop, { refs }]) =>
             refs
-                .filter((ref) => this.hasProp(ref.kind, ref.prop))
+                .filter(({ kind, prop, where }) =>
+                    [prop, ...Object.keys(where)].every((name) =>
+                        this.hasProp(kind, name),
+                    ),
+                )
                 .map((ref) => ({ prop, ref })),
         );
     }

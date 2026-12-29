@@ -119,8 +119,9 @@ export type Resolved = {
     /**
      * Usually one. A name can repeat, even in one kind: containers come first,
      * then the order is by hash, so that it is always the same.
+     * `at` is its own selector, when it was found somewhere else than asked: see `follow`.
      */
-    nodes: Ref[];
+    nodes: (Ref & { at?: string })[];
 };
 
 /** The property of a node with the version of the manifest that analyzed it, or all the files below it. */

@@ -86,6 +86,12 @@ describe("what a client sends never reaches the text of a query", () => {
         ["provenance", "provenance(kind: $evil, hash: $evil) {next}", true],
         ["lifespans", "lifespans(kind: $evil) {next}", true],
         [
+            "lifespans words",
+            'lifespans(kind: "Ball", words: [$evil]) {next}',
+            false,
+        ],
+        ["entry points", "entryPoints(commit: $evil)", true],
+        [
             "references",
             'references(of: {kind: "Ball", hash: $evil}) {title}',
             false,

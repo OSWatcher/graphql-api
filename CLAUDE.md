@@ -67,7 +67,9 @@ The main server file that orchestrates all components:
 - The base of a census is one or more directories (`items`, `also`), with what is further down or not (`direct`), and the items with some values (`where`)
 - `moved.ts` finds the directories that are a symlink in the other commit: `censusChanges` follows them for files, and `diff` for the items attached to the root whose name is a path
 - `analyzed` (census) and `partialCount` (lifespans) come from the run record on the root directory of each commit (`analyzedCommits`)
-- `references.ts` looks for the nodes that have the same value as a property with `refs` in its manifest, and for the first commit that has one. `lifespans.ts` does it for every node of a kind: it reads all their places, so it is for kinds with few nodes
+- `references.ts` looks for the nodes that have the same value as a property with `refs` in its manifest, and for the first commit that has one, in the branches and with the values that the manifest says. `lifespans.ts` does it for every node of a kind: it reads all their places, so a kind with many nodes needs `words`
+- `identity.ts` follows an item from commit to commit when its file is named after its version: the manifest says which properties identify it (`identity`). `matrix` and `history` use it, and `selector` of a cell tells where the item is
+- `entryPoints` tells what a commit has at a tenth of the cost of `resources`, whose every page reads the whole tree: ask it for one `rel`
 - `time-axis.ts` serves `branches`, `commits` and `fetchCommitHistory`, the only part of the graph no manifest describes
 - A selector (`selector.ts`) is the text form of a path from a commit: `/path/to/file::ENTRY_POINT/name/name`
 

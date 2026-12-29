@@ -1,6 +1,7 @@
 import neo4j, { ManagedTransaction } from "neo4j-driver";
 import { ColumnArgs, columnsOf, CommitInfo } from "./commits.js";
 import { badInput } from "./errors.js";
+import { follow, isIdentified } from "./identity.js";
 import { Catalog, Edge } from "./manifest.js";
 import { NodeVersion, Ref, relTypes, Resolved, resolveAll } from "./nodes.js";
 import { OffsetPage } from "./page.js";
@@ -239,14 +240,27 @@ async function buildMatrix(
             }
             return { selector: parsed, kind };
         });
-        const cells = await resolveAll(
+        const hashes = commits.map(({ hash }) => hash);
+        const isFixed = ({ selector }: (typeof targets)[number]) =>
+            !isIdentified(catalog, selector);
+        const fixed = await resolveAll(
             tx,
             catalog,
-            targets.flatMap((target) =>
-                commits.map(({ hash }) => ({ ...target, commit: hash })),
-            ),
+            targets
+                .filter(isFixed)
+                .flatMap((target) =>
+                    hashes.map((commit) => ({ ...target, commit })),
+                ),
             ignoreCase,
         );
+        const cells: Resolved[][] = [];
+        for (const target of targets) {
+            cells.push(
+                isFixed(target)
+                    ? fixed.splice(0, hashes.length)
+                    : await follow(tx, catalog, hashes, target, ignoreCase),
+            );
+        }
         return {
             commits,
             counted: null,
@@ -254,19 +268,17 @@ async function buildMatrix(
                 name: selector.steps[selector.steps.length - 1]?.name ?? "/",
                 selector: formatSelector(selector),
                 kind: kind ?? null,
-                cells: cells.slice(
-                    i * commits.length,
-                    (i + 1) * commits.length,
-                ),
+                cells: cells[i],
             })),
         };
     }
 
     const container = parseSelector(childrenOf!);
-    const resolved = await resolveAll(
+    const resolved = await follow(
         tx,
         catalog,
-        commits.map(({ hash }) => ({ commit: hash, selector: container })),
+        commits.map(({ hash }) => hash),
+        { selector: container },
         ignoreCase,
     );
     // Commits share most of their nodes: read each container once
@@ -297,16 +309,25 @@ async function buildMatrix(
             );
         }
     }
-    return {
-        commits,
-        counted,
-        lines: childLines(
-            found,
-            container,
-            resolved.map(({ state }) => state),
-            ignoreCase,
-        ),
-    };
+    const lines = childLines(
+        found,
+        container,
+        resolved.map(({ state }) => state),
+        ignoreCase,
+    );
+    resolved.forEach(({ nodes: [node] }, column) => {
+        if (!node?.at) return;
+        const { steps, collection } = parseSelector(node.at);
+        for (const { name, cells } of lines) {
+            const at = formatSelector({
+                steps: [...steps, { rel: collection, name }],
+                collection: null,
+            });
+            const { state, nodes } = cells[column];
+            cells[column] = { state, nodes: nodes.map((n) => ({ ...n, at })) };
+        }
+    });
+    return { commits, counted, lines };
 }
 
 /** The references of a node are looked for in many commits */
@@ -342,7 +363,9 @@ export async function matrixPage(
     const shown = items.map(({ cells }) => cells.map(({ nodes }) => nodes[0]));
     let loaded: Promise<Map<string, NodeVersion>> | undefined;
     const propsOf = async ({ kind, hash }: Ref) => {
-        loaded ??= load(shown.flat().filter(Boolean)).then(
+        loaded ??= load(
+            items.flatMap(({ cells }) => cells.flatMap(({ nodes }) => nodes)),
+        ).then(
             (nodes) => new Map(nodes.map((n) => [`${n!.kind} ${n!.hash}`, n!])),
         );
         return (await loaded).get(`${kind} ${hash}`)!.props;
@@ -376,13 +399,21 @@ export async function matrixPage(
             firstCommit: at(row.first),
             lastCommit: at(row.last),
             constant: row.sets.STABLE,
-            cells: row.cells.map(({ state }, column) => {
+            cells: row.cells.map(({ state, nodes }, column) => {
                 const node = shown[i][column];
                 return {
                     state,
-                    ...node,
+                    kind: node?.kind,
+                    hash: node?.hash,
+                    selector: node?.at === row.selector ? null : node?.at,
                     props: node && (() => propsOf(node)),
                     references: node && (() => referencesOf(node)),
+                    others: () =>
+                        nodes.slice(1).map((other) => ({
+                            kind: other.kind,
+                            hash: other.hash,
+                            props: () => propsOf(other),
+                        })),
                 };
             }),
         })),

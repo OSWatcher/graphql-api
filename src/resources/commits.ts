@@ -227,11 +227,18 @@ export function branchOfCommits(
     return owners;
 }
 
-/** Every commit, and the branch it belongs to. */
-export async function commitGraph(tx: ManagedTransaction): Promise<{
+export type CommitGraph = {
     commits: Map<string, CommitInfo>;
+    /** The branch each commit belongs to */
     owners: Map<string, string>;
-}> {
+    branches: { name: string; head: string }[];
+    previous: Map<string, string | null>;
+};
+
+/** Every commit, and the branch it belongs to. */
+export async function commitGraph(
+    tx: ManagedTransaction,
+): Promise<CommitGraph> {
     const { records } = await tx.run(`
 MATCH (c:Commit)
 OPTIONAL MATCH (c)-[:HAS_PREVIOUS]->(p:Commit)
@@ -248,5 +255,24 @@ RETURN properties(c) AS commit, p.hash AS previous,
             branches.push({ name, head: commit.hash });
         }
     }
-    return { commits, owners: branchOfCommits(branches, previous) };
+    const owners = branchOfCommits(branches, previous);
+    return { commits, owners, branches, previous };
+}
+
+/** The commits of the branches whose name starts with this, and the last one of each. */
+export function commitsOfBranches(
+    { branches, previous }: Pick<CommitGraph, "branches" | "previous">,
+    prefix: string,
+): { all: Set<string>; heads: Set<string> } {
+    const heads = new Set(
+        branches.flatMap(({ name, head }) =>
+            name.startsWith(prefix) ? head : [],
+        ),
+    );
+    const all = new Set(heads);
+    for (const hash of all) {
+        const before = previous.get(hash);
+        if (before) all.add(before);
+    }
+    return { all, heads };
 }

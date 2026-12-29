@@ -132,6 +132,28 @@ export const sourceEntryPoints = (catalog: Catalog): Edge[] =>
         .below([catalog.root.to])
         .kinds.flatMap((kind) => catalog.collections(kind));
 
+/** Which entry points attach something to the tree of a commit, in the order of the manifests. */
+export async function entryPointsOf(
+    tx: ManagedTransaction,
+    catalog: Catalog,
+    commit: string,
+): Promise<string[]> {
+    const { root } = catalog;
+    const rels = new Set(sourceEntryPoints(catalog).map(({ rel }) => rel));
+    if (rels.size === 0) return [];
+    const { records } = await tx.run(
+        `
+MATCH (:Commit {hash: $commit})-[:${root.rel}]->(root:${root.to})
+MATCH (root)-[:${relTypes(catalog.below([root.to]).edges)}*0..]->(n)
+WITH DISTINCT n
+MATCH (n)-[r:${[...rels].join("|")}]->()
+RETURN DISTINCT type(r) AS rel`,
+        { commit },
+    );
+    const found = new Set(records.map((record) => record.get("rel")));
+    return [...rels].filter((rel) => found.has(rel));
+}
+
 /** Where the resources of a commit are, by path. */
 export async function listResources(
     tx: ManagedTransaction,
